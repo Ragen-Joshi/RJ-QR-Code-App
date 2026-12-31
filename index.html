@@ -3,287 +3,423 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-<title>RJ-QR-Code-App | Multi-Event Tracker</title>
-<script src="https://cdn.tailwindcss.com"></script>
+<title>Create Event | RJ-QR-Code-App</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
 <style>
-  body { font-family: system-ui, -apple-system, sans-serif; background: #f1f5f9; }
-  .tab-btn { background: #f1f5f9; color: #334155; }
-  .tab-btn.active { background: #0f172a; color: #fff; }
+  :root {
+    --navy: #0f172a;
+    --navy-light: #1e293b;
+    --bg: #f1f5f9;
+    --card: #ffffff;
+    --border: #cbd5e1;
+    --text: #0f172a;
+    --muted: #64748b;
+    --green: #16a34a;
+    --green-bg: #dcfce7;
+    --red: #dc2626;
+    --red-bg: #fee2e2;
+    --blue: #2563eb;
+    --blue-bg: #dbeafe;
+    --amber: #d97706;
+    --amber-bg: #fef3c7;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    line-height: 1.4;
+  }
+  .hidden { display: none !important; }
+
+  /* Header */
+  header {
+    background: var(--navy);
+    color: #fff;
+    padding: 12px 16px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    box-shadow: 0 2px 6px rgba(0,0,0,0.18);
+  }
+  header h1 { font-size: 17px; font-weight: 700; letter-spacing: -0.2px; }
+  header p { font-size: 11px; color: #cbd5e1; margin-top: 2px; }
+  .badge {
+    font-size: 10px; font-weight: 700; padding: 4px 10px; border-radius: 999px;
+    background: var(--green); color: #fff; white-space: nowrap;
+  }
+  .badge.offline { background: var(--amber); }
+
+  /* Layout */
+  .container {
+    width: 100%; max-width: 960px; margin: 0 auto; padding: 14px; flex: 1;
+  }
+  .admin-layout {
+    display: grid; grid-template-columns: 200px 1fr; gap: 14px; align-items: start;
+  }
+  @media (max-width: 700px) {
+    .admin-layout { grid-template-columns: 1fr; }
+  }
+
+  /* Vertical Navigation Menu */
+  .v-nav {
+    background: var(--card); border: 1px solid #e2e8f0; border-radius: 12px;
+    padding: 8px; display: flex; flex-direction: column; gap: 6px;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.06);
+  }
+  .v-btn {
+    width: 100%; text-align: left; padding: 11px 12px; border-radius: 8px;
+    border: 1px solid transparent; background: #f8fafc; color: var(--text);
+    font-size: 13px; font-weight: 700; cursor: pointer;
+    display: flex; align-items: center; gap: 8px;
+  }
+  .v-btn.active { background: var(--navy); color: #fff; }
+  .v-btn:hover:not(.active) { background: #e2e8f0; }
+
+  /* Cards & Forms */
+  .card {
+    background: var(--card); border: 1px solid #e2e8f0; border-radius: 12px;
+    padding: 16px; margin-bottom: 14px; box-shadow: 0 1px 3px rgba(0,0,0,0.06);
+  }
+  .card h2 { font-size: 16px; font-weight: 800; margin-bottom: 4px; }
+  .card h3 { font-size: 14px; font-weight: 700; margin-bottom: 8px; }
+  .sub { font-size: 12px; color: var(--muted); margin-bottom: 12px; }
+
+  label { display: block; font-size: 12px; font-weight: 700; margin-bottom: 4px; color: #334155; }
+  input, textarea {
+    width: 100%; padding: 10px 12px; border: 1px solid var(--border);
+    border-radius: 8px; font-size: 14px; margin-bottom: 12px;
+    font-family: inherit; background: #fff; color: var(--text);
+  }
+  input:focus, textarea:focus { outline: 2px solid #94a3b8; border-color: var(--navy); }
+  textarea { font-family: monospace; font-size: 12px; }
+
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  @media (max-width: 520px) { .grid-2 { grid-template-columns: 1fr; } }
+
+  /* Buttons */
+  .btn {
+    padding: 10px 14px; border-radius: 8px; border: none; font-size: 13px;
+    font-weight: 700; cursor: pointer; display: inline-flex; align-items: center;
+    justify-content: center; gap: 6px;
+  }
+  .btn-primary { background: var(--navy); color: #fff; }
+  .btn-green { background: var(--green); color: #fff; }
+  .btn-blue { background: var(--blue); color: #fff; }
+  .btn-red { background: var(--red-bg); color: var(--red); border: 1px solid #fecaca; }
+  .btn-light { background: #f1f5f9; color: var(--text); border: 1px solid var(--border); }
+  .btn-full { width: 100%; }
+  .btn-sm { padding: 6px 10px; font-size: 11px; }
+  .btn-row { display: flex; flex-wrap: wrap; gap: 8px; }
+
+  /* Event Items */
+  .event-item {
+    border: 1px solid #e2e8f0; border-radius: 10px; padding: 12px;
+    margin-bottom: 10px; background: #f8fafc;
+  }
+  .event-item.active-ev { border-color: var(--navy); background: #fff; border-width: 2px; }
+  .ev-title { font-size: 14px; font-weight: 800; }
+  .ev-meta { font-size: 11px; color: var(--muted); margin: 4px 0 10px; }
+  .share-box {
+    background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 8px;
+    padding: 10px; margin-top: 10px; font-size: 11px; word-break: break-all;
+  }
+
+  /* Stats */
+  .stats-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 12px; }
+  @media (max-width: 560px) { .stats-grid { grid-template-columns: repeat(2, 1fr); } }
+  .stat-card {
+    background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 10px;
+  }
+  .stat-card.s-green { background: var(--green-bg); border-color: #bbf7d0; }
+  .stat-card.s-amber { background: var(--amber-bg); border-color: #fde68a; }
+  .stat-card.s-blue  { background: var(--blue-bg); border-color: #bfdbfe; }
+  .stat-lbl { font-size: 10px; font-weight: 800; color: var(--muted); }
+  .stat-val { font-size: 22px; font-weight: 900; margin: 2px 0; }
+  .stat-sub { font-size: 10px; color: #334155; font-weight: 600; }
+
+  /* Tables */
+  .table-wrap { overflow-x: auto; border: 1px solid #e2e8f0; border-radius: 10px; }
+  table { width: 100%; border-collapse: collapse; font-size: 12px; text-align: left; }
+  th { background: #f1f5f9; padding: 8px 10px; font-size: 10px; text-transform: uppercase; color: #475569; border-bottom: 1px solid #e2e8f0; }
+  td { padding: 8px 10px; border-bottom: 1px solid #f1f5f9; }
+  tr.row-scanned { background: var(--red-bg); color: #7f1d1d; font-weight: 700; }
+  tr.row-guest { background: var(--blue-bg); color: #1e3a8a; font-weight: 700; }
+
+  /* Alerts */
+  .status-msg { padding: 10px 12px; border-radius: 8px; font-size: 12px; font-weight: 700; margin-top: 10px; }
+  .status-ok { background: var(--green-bg); color: #14532d; border: 1px solid #86efac; }
+  .status-warn { background: var(--amber-bg); color: #78350f; border: 1px solid #fcd34d; }
+
+  /* Scanner View */
+  .scanner-wrap { max-width: 460px; margin: 10px auto; }
+  .cam-box { background: #000; border-radius: 14px; overflow: hidden; padding: 4px; margin-bottom: 10px; }
+  #reader video { width: 100% !important; height: auto !important; border-radius: 10px; }
+  .scan-top {
+    background: #fff; border: 1px solid #e2e8f0; border-radius: 10px;
+    padding: 10px 12px; margin-bottom: 10px;
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .pill {
+    background: var(--navy); color: #fff; font-size: 12px; font-weight: 800;
+    padding: 5px 12px; border-radius: 999px; border: none; cursor: pointer;
+  }
+
+  /* Full-Screen Flash */
   #scanner-flash {
     position: fixed; inset: 0; z-index: 9999; display: none;
     align-items: center; justify-content: center; flex-direction: column;
-    transition: opacity 0.15s ease;
   }
-  .green-dot {
-    width: 190px; height: 190px; border-radius: 9999px;
-    background: #22c55e; box-shadow: 0 0 60px rgba(34,197,94,0.85);
-    border: 8px solid #fff;
+  .dot-circle {
+    width: 185px; height: 185px; border-radius: 9999px; border: 8px solid #fff;
   }
-  .blue-dot {
-    width: 190px; height: 190px; border-radius: 9999px;
-    background: #2563eb; box-shadow: 0 0 60px rgba(37,99,235,0.85);
-    border: 8px solid #fff;
-  }
-  #reader video { width: 100% !important; height: auto !important; border-radius: 12px; }
+  .dot-green { background: #22c55e; box-shadow: 0 0 60px rgba(34,197,94,0.9); }
+  .dot-blue  { background: #2563eb; box-shadow: 0 0 60px rgba(37,99,235,0.9); }
+  #flash-title { color: #fff; font-size: 24px; font-weight: 900; margin-top: 16px; text-align: center; padding: 0 16px; }
+  #flash-sub { color: rgba(255,255,255,0.92); font-size: 14px; font-weight: 700; margin-top: 4px; text-align: center; padding: 0 20px; }
 
-  /* Maximum-density A4 Print Styles (~60-70 tiny QRs per page) */
+  /* Max-Density A4 Print (~60-70 tiny QRs per sheet) */
   #print-area { display: none; }
   @media print {
     @page { size: A4 portrait; margin: 4mm; }
-    body > header, body > nav, body > main, #scanner-flash { display: none !important; }
+    header, .container, #scanner-flash { display: none !important; }
+    body { background: #fff; }
     #print-area {
-      display: grid !important;
-      width: 100%;
-      grid-template-columns: repeat(7, 1fr);
-      gap: 1.5mm;
-      background: #fff;
+      display: grid !important; width: 100%;
+      grid-template-columns: repeat(7, 1fr); gap: 1.5mm;
     }
     .qr-tile {
-      border: 0.5pt dashed #64748b;
-      padding: 1.5mm 1mm;
-      text-align: center;
-      page-break-inside: avoid;
-      break-inside: avoid;
+      border: 0.5pt dashed #64748b; padding: 1.5mm 1mm; text-align: center;
+      page-break-inside: avoid; break-inside: avoid;
       display: flex; flex-direction: column; align-items: center; justify-content: center;
     }
-    .qr-tile canvas, .qr-tile img {
-      width: 21mm !important; height: 21mm !important; margin: 0 auto; display: block;
-    }
-    .qr-id { font-size: 6.5pt; font-weight: 800; margin-top: 0.8mm; line-height: 1.05; color: #000; }
-    .qr-name { font-size: 5.5pt; line-height: 1.05; color: #111; max-width: 24mm; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+    .qr-tile canvas, .qr-tile img { width: 21mm !important; height: 21mm !important; display: block; margin: 0 auto; }
+    .qr-id { font-size: 6.5pt; font-weight: 800; margin-top: 0.8mm; color: #000; }
+    .qr-name { font-size: 5.5pt; color: #111; max-width: 23mm; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   }
 </style>
 </head>
-<body class="text-slate-900 min-h-screen flex flex-col">
+<body>
 
-<!-- Top Header -->
-<header class="bg-slate-900 text-white px-4 py-2.5 flex items-center justify-between shadow-md">
+<header>
   <div>
-    <h1 class="text-base font-bold tracking-tight">RJ-QR-Code-App</h1>
-    <p id="active-event-banner" class="text-[11px] text-slate-300">No active event selected</p>
+    <h1 id="app-title">Create Event</h1>
+    <p id="header-sub">RJ-QR-Code-App • Admin Console</p>
   </div>
-  <span id="conn-badge" class="text-[10px] px-2 py-0.5 rounded-full bg-emerald-600 font-semibold">Live</span>
+  <span id="conn-badge" class="badge">Live</span>
 </header>
 
-<!-- Navigation Tabs: ALL 5 VISIBLE ON ONE SINGLE SCREEN -->
-<nav class="bg-white border-b border-slate-200 px-1.5 py-1.5 grid grid-cols-5 gap-1 shadow-sm">
-  <button onclick="switchTab('scan')" id="tab-scan" class="tab-btn active py-1.5 px-0.5 rounded-lg text-[11px] font-bold flex flex-col items-center justify-center leading-tight">
-    <span class="text-base">📷</span><span>Scan</span>
-  </button>
-  <button onclick="switchTab('admin')" id="tab-admin" class="tab-btn py-1.5 px-0.5 rounded-lg text-[11px] font-bold flex flex-col items-center justify-center leading-tight">
-    <span class="text-base">📊</span><span>Roster</span>
-  </button>
-  <button onclick="switchTab('events')" id="tab-events" class="tab-btn py-1.5 px-0.5 rounded-lg text-[11px] font-bold flex flex-col items-center justify-center leading-tight">
-    <span class="text-base">🎯</span><span>Events</span>
-  </button>
-  <button onclick="switchTab('students')" id="tab-students" class="tab-btn py-1.5 px-0.5 rounded-lg text-[11px] font-bold flex flex-col items-center justify-center leading-tight">
-    <span class="text-base">🖨️</span><span>QR Print</span>
-  </button>
-  <button onclick="switchTab('guests')" id="tab-guests" class="tab-btn py-1.5 px-0.5 rounded-lg text-[11px] font-bold flex flex-col items-center justify-center leading-tight">
-    <span class="text-base">🎫</span><span>Guests</span>
-  </button>
-</nav>
+<div class="container">
 
-<main class="flex-1 p-3 max-w-4xl w-full mx-auto">
+  <!-- ADMIN MODE (Vertical Menu Layout) -->
+  <div id="admin-shell" class="admin-layout">
+    <nav class="v-nav">
+      <button onclick="switchTab('events')" id="tab-events" class="v-btn active">🎯 Create Event</button>
+      <button onclick="switchTab('roster')" id="tab-roster" class="v-btn">📊 Live Roster</button>
+      <button onclick="switchTab('students')" id="tab-students" class="v-btn">🖨️ Students & QR</button>
+      <button onclick="switchTab('guests')" id="tab-guests" class="v-btn">🎫 Guest QRs</button>
+      <button onclick="openScannerFromAdmin()" class="v-btn" style="background:#dcfce7; color:#14532d; margin-top:6px;">📷 Open Scanner</button>
+    </nav>
 
-  <!-- TAB 1: RAPID ZERO-TEXT SCANNER -->
-  <section id="view-scan" class="space-y-3">
-    <div id="pin-gate" class="bg-white rounded-xl p-5 shadow-sm border border-slate-200 max-w-sm mx-auto mt-3">
-      <h2 class="font-bold text-base mb-1">Teacher Scanner Access</h2>
-      <p class="text-xs text-slate-500 mb-3">Enter your counter name & event PIN to begin rapid scanning.</p>
-      <label class="block text-xs font-semibold mb-1">Counter / Gate Name</label>
-      <input id="counter-name" type="text" placeholder="e.g. Gate 1 or Bus 2" class="w-full border rounded-lg px-3 py-2 text-sm mb-3" />
-      <label class="block text-xs font-semibold mb-1">4-Digit Event PIN</label>
-      <input id="pin-input" type="password" inputmode="numeric" maxlength="6" placeholder="Default: 2026" class="w-full border rounded-lg px-3 py-2 text-sm mb-3" />
-      <button onclick="unlockScanner()" class="w-full bg-slate-900 text-white py-2.5 rounded-lg font-semibold text-sm">Unlock Camera</button>
-    </div>
-
-    <div id="scanner-ui" class="hidden space-y-3">
-      <div class="flex items-center justify-between bg-white px-3 py-2 rounded-xl border border-slate-200 shadow-sm">
-        <div class="text-xs">
-          <div class="font-bold text-slate-800" id="scan-event-title">—</div>
-          <div class="text-slate-500">Status: <span id="scan-status-label" class="font-semibold text-emerald-700">—</span> • <span id="scan-counter-label">—</span></div>
+    <div>
+      <!-- TAB 1: CREATE & PUBLISH EVENT -->
+      <section id="view-events">
+        <div class="card">
+          <h2>Create &amp; Publish Event</h2>
+          <p class="sub">Set up your event details and click <b>Publish Event</b> to generate a Teacher Scanner-Only link.</p>
+          <div class="grid-2">
+            <div>
+              <label>Event / Activity Name</label>
+              <input id="ev-name" type="text" placeholder="e.g. Annual Day Refreshments" />
+            </div>
+            <div>
+              <label>Status Label (on scan)</label>
+              <input id="ev-status" type="text" value="Delivered" placeholder="e.g. Present, Submitted, Issued" />
+            </div>
+            <div>
+              <label>Pending Label (unscanned)</label>
+              <input id="ev-pending" type="text" value="Pending" placeholder="e.g. Absent, Not Submitted" />
+            </div>
+            <div>
+              <label>Teacher Scanner PIN</label>
+              <input id="ev-pin" type="text" value="2026" />
+            </div>
+          </div>
+          <button onclick="publishEvent()" class="btn btn-green btn-full">🚀 Publish Event</button>
+          <div id="ev-msg" class="status-msg hidden"></div>
         </div>
-        <button onclick="toggleMiniStats()" id="mini-pill" class="bg-slate-900 text-white text-xs font-bold px-3 py-1.5 rounded-full">0 / 0</button>
-      </div>
 
-      <div id="mini-stats-box" class="hidden grid grid-cols-4 gap-2 text-center bg-white p-2.5 rounded-xl border border-slate-200">
-        <div><div class="text-[10px] text-slate-500">TOTAL</div><div id="ms-total" class="font-bold text-sm">0</div></div>
-        <div><div class="text-[10px] text-emerald-600">SCANNED</div><div id="ms-done" class="font-bold text-sm text-emerald-700">0</div></div>
-        <div><div class="text-[10px] text-amber-600">PENDING</div><div id="ms-pend" class="font-bold text-sm text-amber-700">0</div></div>
-        <div><div class="text-[10px] text-blue-600">GUESTS</div><div id="ms-guest" class="font-bold text-sm text-blue-700">0</div></div>
-      </div>
-
-      <div class="bg-black rounded-2xl overflow-hidden shadow-md relative p-1">
-        <div id="reader" class="w-full"></div>
-      </div>
-
-      <div class="flex gap-2">
-        <button onclick="openManualSearch()" class="flex-1 bg-white border border-slate-300 py-2.5 rounded-xl text-sm font-semibold shadow-sm">🔍 Manual Search</button>
-        <button onclick="undoLastScan()" id="undo-btn" class="hidden bg-amber-100 border border-amber-300 text-amber-900 px-4 py-2.5 rounded-xl text-sm font-semibold">↩ Undo</button>
-      </div>
-
-      <div id="manual-box" class="hidden bg-white rounded-xl p-3 border border-slate-200 shadow-sm space-y-2">
-        <div class="flex justify-between items-center">
-          <span class="text-xs font-bold">Lost Card? Search Student Name / Roll</span>
-          <button onclick="document.getElementById('manual-box').classList.add('hidden')" class="text-xs text-slate-500">Close</button>
+        <div class="card">
+          <h3>Saved Events</h3>
+          <div id="events-list"><p class="sub">No events saved yet.</p></div>
         </div>
-        <input id="manual-search-input" oninput="renderManualResults()" type="text" placeholder="Type name or ID (e.g. Aarav or 26-7A)" class="w-full border rounded-lg px-3 py-2 text-sm" />
-        <div id="manual-results" class="max-h-48 overflow-y-auto divide-y text-sm"></div>
-      </div>
-    </div>
-  </section>
+      </section>
 
-  <!-- TAB 2: LIVE ADMIN ROSTER & STATS -->
-  <section id="view-admin" class="hidden space-y-3">
-    <div class="flex flex-wrap items-center justify-between gap-2 bg-white p-3 rounded-xl border border-slate-200 shadow-sm">
-      <div>
-        <h2 class="font-bold text-sm">Live Admin Dashboard</h2>
-        <p class="text-xs text-slate-500">Rows turn <span class="text-red-600 font-bold">RED</span> automatically when scanned.</p>
-      </div>
-      <div class="flex gap-2">
-        <button onclick="toggleAdminStats()" class="bg-slate-100 border border-slate-300 px-3 py-1.5 rounded-lg text-xs font-semibold">📈 Summary</button>
-        <button onclick="exportCSV()" class="bg-emerald-700 text-white px-3 py-1.5 rounded-lg text-xs font-semibold">⬇ CSV</button>
-      </div>
-    </div>
+      <!-- TAB 2: LIVE ROSTER & STATS -->
+      <section id="view-roster" class="hidden">
+        <div class="card">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
+            <div>
+              <h2 style="margin:0;">Live Roster</h2>
+              <p class="sub" style="margin:0;">Rows turn <span style="color:#dc2626; font-weight:800;">RED</span> automatically when scanned.</p>
+            </div>
+            <div class="btn-row">
+              <button onclick="toggleAdminStats()" class="btn btn-light btn-sm">📈 Show/Hide Summary</button>
+              <button onclick="exportCSV()" class="btn btn-green btn-sm">⬇ Export CSV</button>
+            </div>
+          </div>
 
-    <div id="admin-stats-panel" class="grid grid-cols-2 sm:grid-cols-4 gap-2">
-      <div class="bg-white p-3 rounded-xl border border-slate-200">
-        <div class="text-[11px] font-semibold text-slate-500">TOTAL STUDENTS</div>
-        <div id="st-total" class="text-2xl font-extrabold">0</div>
-        <div id="st-total-mf" class="text-[11px] text-slate-500">B: 0 | G: 0</div>
-      </div>
-      <div class="bg-emerald-50 p-3 rounded-xl border border-emerald-200">
-        <div class="text-[11px] font-semibold text-emerald-700">SCANNED</div>
-        <div id="st-done" class="text-2xl font-extrabold text-emerald-800">0</div>
-        <div id="st-done-mf" class="text-[11px] text-emerald-700">B: 0 | G: 0</div>
-      </div>
-      <div class="bg-amber-50 p-3 rounded-xl border border-amber-200">
-        <div class="text-[11px] font-semibold text-amber-700">PENDING</div>
-        <div id="st-pend" class="text-2xl font-extrabold text-amber-800">0</div>
-        <div id="st-pend-mf" class="text-[11px] text-amber-700">B: 0 | G: 0</div>
-      </div>
-      <div class="bg-blue-50 p-3 rounded-xl border border-blue-200">
-        <div class="text-[11px] font-semibold text-blue-700">GUESTS / EXTRA</div>
-        <div id="st-guest" class="text-2xl font-extrabold text-blue-800">0</div>
-        <div class="text-[11px] text-blue-700">Emergency passes</div>
-      </div>
-    </div>
+          <div id="admin-stats-panel" class="stats-grid">
+            <div class="stat-card">
+              <div class="stat-lbl">TOTAL</div>
+              <div id="st-total" class="stat-val">0</div>
+              <div id="st-total-mf" class="stat-sub">B: 0 | G: 0</div>
+            </div>
+            <div class="stat-card s-green">
+              <div class="stat-lbl">SCANNED</div>
+              <div id="st-done" class="stat-val">0</div>
+              <div id="st-done-mf" class="stat-sub">B: 0 | G: 0</div>
+            </div>
+            <div class="stat-card s-amber">
+              <div class="stat-lbl">PENDING</div>
+              <div id="st-pend" class="stat-val">0</div>
+              <div id="st-pend-mf" class="stat-sub">B: 0 | G: 0</div>
+            </div>
+            <div class="stat-card s-blue">
+              <div class="stat-lbl">GUESTS</div>
+              <div id="st-guest" class="stat-val">0</div>
+              <div class="stat-sub">Extra passes</div>
+            </div>
+          </div>
 
-    <input id="roster-filter" oninput="renderRoster()" type="text" placeholder="Filter by name, class, or ID..." class="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-sm shadow-sm" />
-
-    <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-x-auto">
-      <table class="w-full text-left text-xs">
-        <thead class="bg-slate-100 text-slate-600 uppercase">
-          <tr>
-            <th class="p-2">ID</th>
-            <th class="p-2">Name</th>
-            <th class="p-2">Class</th>
-            <th class="p-2">M/F</th>
-            <th class="p-2">Status</th>
-            <th class="p-2">Time / Counter</th>
-          </tr>
-        </thead>
-        <tbody id="roster-tbody" class="divide-y divide-slate-100"></tbody>
-      </table>
-    </div>
-  </section>
-
-  <!-- TAB 3: EVENT MANAGER -->
-  <section id="view-events" class="hidden space-y-3">
-    <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm space-y-3">
-      <h2 class="font-bold text-base">Create New Event / Activity</h2>
-      <div class="grid sm:grid-cols-2 gap-2.5">
-        <div>
-          <label class="block text-xs font-semibold mb-1">Event / Activity Name</label>
-          <input id="ev-name" type="text" placeholder="e.g. Annual Day Refreshments" class="w-full border rounded-lg px-3 py-2 text-sm" />
+          <input id="roster-filter" oninput="renderRoster()" type="text" placeholder="Filter by name, class, or ID..." />
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>ID</th><th>Name</th><th>Class</th><th>M/F</th><th>Status</th><th>Time / Counter</th></tr>
+              </thead>
+              <tbody id="roster-tbody"></tbody>
+            </table>
+          </div>
         </div>
-        <div>
-          <label class="block text-xs font-semibold mb-1">Status Label (on scan)</label>
-          <input id="ev-status" type="text" value="Delivered" placeholder="e.g. Present, Submitted, Issued" class="w-full border rounded-lg px-3 py-2 text-sm" />
-        </div>
-        <div>
-          <label class="block text-xs font-semibold mb-1">Pending Label (unscanned)</label>
-          <input id="ev-pending" type="text" value="Pending" placeholder="e.g. Absent, Not Submitted" class="w-full border rounded-lg px-3 py-2 text-sm" />
-        </div>
-        <div>
-          <label class="block text-xs font-semibold mb-1">Scanner PIN</label>
-          <input id="ev-pin" type="text" value="2026" class="w-full border rounded-lg px-3 py-2 text-sm" />
-        </div>
-      </div>
-      <button onclick="createEvent()" class="bg-slate-900 text-white px-4 py-2 rounded-lg text-sm font-semibold">+ Create & Activate Event</button>
-    </div>
+      </section>
 
-    <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm space-y-2">
-      <h3 class="font-bold text-sm">Saved Events</h3>
-      <div id="events-list" class="space-y-2 text-sm"></div>
-    </div>
-  </section>
-
-  <!-- TAB 4: STUDENTS & MAX-DENSITY QR PRINTING -->
-  <section id="view-students" class="hidden space-y-3">
-    <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm space-y-3">
-      <h2 class="font-bold text-base">Paste Master Student List</h2>
-      <p class="text-xs text-slate-600">Copy straight from Excel (tab, comma, or spaces): <b>Roll No | Name | Class & Div | Gender (M/F)</b><br>Short permanent QR IDs are generated automatically (e.g. <b>26-7A-01</b>).</p>
-      <textarea id="paste-box" rows="5" placeholder="01	Aarav Patel	7A	M
+      <!-- TAB 3: STUDENTS & MAX-DENSITY QR PRINT -->
+      <section id="view-students" class="hidden">
+        <div class="card">
+          <h2>Master Student List &amp; QR Print</h2>
+          <p class="sub">Paste from Excel (tab, comma, or double-space): <b>Roll No | Name | Class &amp; Div | M/F</b><br>Generates compact permanent IDs (e.g. <b>26-7A-01</b>) and packs ~60–70 cut-and-paste labels per A4 sheet.</p>
+          <textarea id="paste-box" rows="5" placeholder="01	Aarav Patel	7A	M
 02	Diya Desai	7A	F
-03	Rohan Mehta	7B	M" class="w-full border rounded-lg p-2.5 text-xs font-mono"></textarea>
-      <div class="flex flex-wrap gap-2">
-        <button onclick="importStudents()" class="bg-slate-900 text-white px-4 py-2 rounded-lg text-sm font-semibold">Save Students</button>
-        <button onclick="printAllQRs()" class="bg-emerald-700 text-white px-4 py-2 rounded-lg text-sm font-semibold">🖨️ Print All QRs (A4 Grid)</button>
-        <button onclick="clearLocalStudents()" class="bg-red-50 text-red-700 border border-red-200 px-3 py-2 rounded-lg text-xs font-semibold">Clear List</button>
-      </div>
-      <div id="save-status" class="hidden text-xs font-semibold p-2 rounded-lg"></div>
+03	Rohan Mehta	7B	M"></textarea>
+          <div class="btn-row">
+            <button onclick="importStudents()" class="btn btn-primary">Save Students</button>
+            <button onclick="printAllQRs()" class="btn btn-green">🖨️ Print All QRs (A4 Grid)</button>
+            <button onclick="clearLocalStudents()" class="btn btn-red">Clear Local List</button>
+          </div>
+          <div id="save-status" class="status-msg hidden"></div>
+        </div>
+
+        <div class="card">
+          <h3>Saved Students (<span id="student-count">0</span>)</h3>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>Permanent ID</th><th>Name</th><th>Class</th><th>M/F</th><th style="text-align:right;">Reprint</th></tr>
+              </thead>
+              <tbody id="students-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 4: GUEST QRs -->
+      <section id="view-guests" class="hidden">
+        <div class="card">
+          <h2>Emergency Guest / Extra QR Pass</h2>
+          <p class="sub">Creates <b>G-</b> tagged QR codes counted separately under <b>Guests</b>.</p>
+          <label>Optional Guest Label</label>
+          <input id="guest-label" type="text" placeholder="e.g. Chief Guest / Bus Driver" />
+          <div class="btn-row">
+            <button onclick="generateSingleGuest()" class="btn btn-blue">+ Create Guest QR</button>
+            <button onclick="printBlankGuests(14)" class="btn btn-primary">🖨️ Print 14 Emergency Passes</button>
+          </div>
+          <div id="guest-qr-preview" class="hidden" style="margin-top:14px; text-align:center; background:#eff6ff; padding:14px; border-radius:10px; border:1px solid #bfdbfe;">
+            <div id="guest-qr-canvas" style="display:inline-block; background:#fff; padding:8px; border-radius:8px;"></div>
+            <div id="guest-qr-text" style="font-weight:800; color:#1e3a8a; margin-top:8px; font-size:14px;"></div>
+          </div>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <!-- TEACHER SCANNER-ONLY VIEW -->
+  <div id="scanner-shell" class="hidden scanner-wrap">
+    <div id="pin-gate" class="card">
+      <h2 style="margin-bottom:4px;">Teacher QR Scanner</h2>
+      <p class="sub" id="pin-event-subtitle">Enter your counter name and event PIN to start scanning.</p>
+      <label>Counter / Gate Name</label>
+      <input id="counter-name" type="text" placeholder="e.g. Gate 1 or Bus 2" />
+      <label>Event PIN</label>
+      <input id="pin-input" type="password" inputmode="numeric" maxlength="6" placeholder="Enter PIN" />
+      <button onclick="unlockScanner()" class="btn btn-green btn-full">Unlock Camera</button>
+      <button id="back-to-admin-btn" onclick="returnToAdmin()" class="btn btn-light btn-full hidden" style="margin-top:8px;">← Back to Admin</button>
     </div>
 
-    <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-x-auto">
-      <table class="w-full text-left text-xs">
-        <thead class="bg-slate-100 text-slate-600 uppercase">
-          <tr>
-            <th class="p-2">Permanent ID</th>
-            <th class="p-2">Name</th>
-            <th class="p-2">Class</th>
-            <th class="p-2">M/F</th>
-            <th class="p-2 text-right">Reprint</th>
-          </tr>
-        </thead>
-        <tbody id="students-tbody" class="divide-y divide-slate-100"></tbody>
-      </table>
-    </div>
-  </section>
-
-  <!-- TAB 5: EMERGENCY GUEST QR GENERATOR -->
-  <section id="view-guests" class="hidden space-y-3">
-    <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm space-y-3">
-      <h2 class="font-bold text-base">Emergency Guest / Extra QR Pass</h2>
-      <p class="text-xs text-slate-600">Create instant <b>G-</b> tagged QR codes for walk-in guests, drivers, or VIPs. They count separately under <b>Guests / Extra</b>.</p>
-      <div class="flex flex-wrap gap-2">
-        <input id="guest-label" type="text" placeholder="Optional label (e.g. Chief Guest)" class="flex-1 min-w-[180px] border rounded-lg px-3 py-2 text-sm" />
-        <button onclick="generateSingleGuest()" class="bg-blue-700 text-white px-4 py-2 rounded-lg text-sm font-semibold">+ Create Guest QR</button>
-        <button onclick="printBlankGuests(14)" class="bg-slate-800 text-white px-4 py-2 rounded-lg text-sm font-semibold">🖨️ Print 14 Emergency Passes</button>
+    <div id="scanner-ui" class="hidden">
+      <div class="scan-top">
+        <div>
+          <div id="scan-event-title" style="font-size:13px; font-weight:800;">—</div>
+          <div style="font-size:11px; color:#64748b;">Status: <b id="scan-status-label" style="color:#16a34a;">—</b> • <span id="scan-counter-label">—</span></div>
+        </div>
+        <button onclick="toggleMiniStats()" id="mini-pill" class="pill">0 / 0</button>
       </div>
-      <div id="guest-qr-preview" class="hidden flex flex-col items-center p-4 bg-blue-50 border border-blue-200 rounded-xl">
-        <div id="guest-qr-canvas" class="bg-white p-2 rounded-lg shadow-sm"></div>
-        <div id="guest-qr-text" class="font-bold text-blue-900 mt-2 text-sm"></div>
+
+      <div id="mini-stats-box" class="hidden stats-grid" style="margin-bottom:10px;">
+        <div class="stat-card"><div class="stat-lbl">TOTAL</div><div id="ms-total" class="stat-val" style="font-size:16px;">0</div></div>
+        <div class="stat-card s-green"><div class="stat-lbl">DONE</div><div id="ms-done" class="stat-val" style="font-size:16px;">0</div></div>
+        <div class="stat-card s-amber"><div class="stat-lbl">LEFT</div><div id="ms-pend" class="stat-val" style="font-size:16px;">0</div></div>
+        <div class="stat-card s-blue"><div class="stat-lbl">GUEST</div><div id="ms-guest" class="stat-val" style="font-size:16px;">0</div></div>
+      </div>
+
+      <div class="cam-box">
+        <div id="reader"></div>
+      </div>
+
+      <div class="btn-row">
+        <button onclick="openManualSearch()" class="btn btn-light" style="flex:1;">🔍 Manual Search</button>
+        <button onclick="undoLastScan()" id="undo-btn" class="btn hidden" style="background:#fef3c7; color:#78350f; border:1px solid #fcd34d;">↩ Undo</button>
+      </div>
+      <button id="back-to-admin-btn2" onclick="returnToAdmin()" class="btn btn-light btn-full hidden" style="margin-top:8px;">← Back to Admin</button>
+
+      <div id="manual-box" class="card hidden" style="margin-top:10px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+          <strong style="font-size:12px;">Lost Card? Search Student</strong>
+          <button onclick="document.getElementById('manual-box').classList.add('hidden')" class="btn btn-light btn-sm">Close</button>
+        </div>
+        <input id="manual-search-input" oninput="renderManualResults()" type="text" placeholder="Type name or ID..." />
+        <div id="manual-results"></div>
       </div>
     </div>
-  </section>
+  </div>
 
-</main>
-
-<!-- FULL-SCREEN INSTANT FEEDBACK FLASH -->
-<div id="scanner-flash" onclick="dismissFlash()">
-  <div id="flash-dot"></div>
-  <div id="flash-title" class="text-white text-2xl font-extrabold mt-4 text-center px-4"></div>
-  <div id="flash-sub" class="text-white/90 text-sm font-semibold mt-1 text-center px-6"></div>
 </div>
 
-<!-- HIDDEN PRINT AREA (MAX DENSITY A4) -->
+<!-- FULL-SCREEN FLASH -->
+<div id="scanner-flash" onclick="dismissFlash()">
+  <div id="flash-dot"></div>
+  <div id="flash-title"></div>
+  <div id="flash-sub"></div>
+</div>
+
+<!-- PRINT AREA -->
 <div id="print-area"></div>
 
-<!-- FIREBASE SDK -->
+<!-- FIREBASE -->
 <script type="module">
   import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
   import {
@@ -304,7 +440,12 @@
   const db = getFirestore(app);
   enableIndexedDbPersistence(db).catch(() => {});
 
-  // App State (loaded immediately from localStorage so UI never feels empty)
+  // Check URL parameters for Teacher Scanner-Only link
+  const params = new URLSearchParams(window.location.search);
+  const isTeacherLink = params.get('mode') === 'scan';
+  const urlEventId = params.get('event');
+
+  // State
   let students = JSON.parse(localStorage.getItem('rj_students') || '[]');
   let events = JSON.parse(localStorage.getItem('rj_events') || '[]');
   let activeEvent = null;
@@ -317,148 +458,189 @@
   let counterName = localStorage.getItem('rj_counter') || 'Counter 1';
   document.getElementById('counter-name').value = counterName;
 
-  function showSaveStatus(msg, ok=true) {
-    const el = document.getElementById('save-status');
-    el.textContent = msg;
-    el.className = `text-xs font-semibold p-2 rounded-lg ${ok ? 'bg-emerald-50 text-emerald-800 border border-emerald-200' : 'bg-amber-50 text-amber-800 border border-amber-200'}`;
-    el.classList.remove('hidden');
+  if (isTeacherLink) {
+    document.getElementById('admin-shell').classList.add('hidden');
+    document.getElementById('scanner-shell').classList.remove('hidden');
+    document.getElementById('app-title').textContent = 'QR Scanner';
+    document.getElementById('header-sub').textContent = 'Teacher Scan Mode';
   }
 
-  // Render initial cached data immediately
-  renderStudentsTable();
-  renderEventsList();
-  renderRoster();
-  updateStats();
-
-  // Audio feedback
-  function playTone(freq, duration, type='sine') {
+  // Audio Feedback
+  function playTone(freq, dur, type='sine') {
     try {
       const ctx = new (window.AudioContext || window.webkitAudioContext)();
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
+      const osc = ctx.createOscillator(), gain = ctx.createGain();
       osc.type = type; osc.frequency.value = freq;
       osc.connect(gain); gain.connect(ctx.destination);
-      osc.start();
-      gain.gain.exponentialRampToValueAtTime(0.00001, ctx.currentTime + duration);
-      osc.stop(ctx.currentTime + duration);
+      osc.start(); gain.gain.exponentialRampToValueAtTime(0.00001, ctx.currentTime + dur);
+      osc.stop(ctx.currentTime + dur);
     } catch {}
   }
-  const beepSuccess = () => { playTone(980, 0.14, 'sine'); if (navigator.vibrate) navigator.vibrate(50); };
-  const beepGuest   = () => { playTone(1180, 0.12, 'triangle'); setTimeout(() => playTone(1480, 0.14, 'triangle'), 90); if (navigator.vibrate) navigator.vibrate([40,40,40]); };
-  const beepError   = () => { playTone(210, 0.22, 'sawtooth'); setTimeout(() => playTone(170, 0.26, 'sawtooth'), 180); if (navigator.vibrate) navigator.vibrate([220, 80, 220]); };
+  const beepOk    = () => { playTone(980, 0.14); if (navigator.vibrate) navigator.vibrate(50); };
+  const beepGuest = () => { playTone(1180, 0.12, 'triangle'); setTimeout(() => playTone(1480, 0.14, 'triangle'), 90); if (navigator.vibrate) navigator.vibrate([40,40,40]); };
+  const beepErr   = () => { playTone(210, 0.22, 'sawtooth'); setTimeout(() => playTone(170, 0.26, 'sawtooth'), 180); if (navigator.vibrate) navigator.vibrate([220,80,220]); };
 
   const updateConn = () => {
     const b = document.getElementById('conn-badge');
-    if (navigator.onLine) { b.textContent = 'Live'; b.className = 'text-[10px] px-2 py-0.5 rounded-full bg-emerald-600 font-semibold'; }
-    else { b.textContent = 'Offline Queue'; b.className = 'text-[10px] px-2 py-0.5 rounded-full bg-amber-600 font-semibold'; }
+    b.textContent = navigator.onLine ? 'Live' : 'Offline';
+    b.className = navigator.onLine ? 'badge' : 'badge offline';
   };
   window.addEventListener('online', updateConn);
   window.addEventListener('offline', updateConn);
   updateConn();
 
-  // Live Listeners: Students & Events
+  // Initial render from local cache
+  renderStudentsTable();
+  renderEventsList();
+  renderRoster();
+  updateStats();
+
+  // Firestore Live Listeners
   onSnapshot(collection(db, 'students'), (snap) => {
-    const cloudList = snap.docs.map(d => ({ id: d.id, ...d.data() }))
+    const cloud = snap.docs.map(d => ({ id: d.id, ...d.data() }))
       .sort((a,b) => (a.cls||'').localeCompare(b.cls||'') || (a.id||'').localeCompare(b.id||''));
-    if (cloudList.length > 0) {
-      students = cloudList;
+    if (cloud.length) {
+      students = cloud;
       localStorage.setItem('rj_students', JSON.stringify(students));
     }
-    renderStudentsTable();
-    renderRoster();
-    updateStats();
-  }, (err) => {
-    console.warn('Firestore students read warning:', err.message);
-  });
+    renderStudentsTable(); renderRoster(); updateStats();
+  }, () => {});
 
   onSnapshot(collection(db, 'events'), (snap) => {
-    const cloudEvents = snap.docs.map(d => ({ id: d.id, ...d.data() }))
+    events = snap.docs.map(d => ({ id: d.id, ...d.data() }))
       .sort((a,b) => (b.createdAt||0) - (a.createdAt||0));
-    if (cloudEvents.length > 0) {
-      events = cloudEvents;
-      localStorage.setItem('rj_events', JSON.stringify(events));
-    }
-    const savedId = localStorage.getItem('rj_active_event');
-    const found = events.find(e => e.id === savedId) || events[0] || null;
-    if (found && (!activeEvent || activeEvent.id !== found.id)) {
-      selectEvent(found.id);
-    } else if (!found) {
-      document.getElementById('active-event-banner').textContent = 'No event yet — create one in Events tab';
-    }
-    renderEventsList();
-  }, (err) => {
-    console.warn('Firestore events read warning:', err.message);
-  });
+    localStorage.setItem('rj_events', JSON.stringify(events));
 
-  window.selectEvent = function(eventId) {
-    const ev = events.find(e => e.id === eventId);
+    const targetId = urlEventId || localStorage.getItem('rj_active_event');
+    const found = events.find(e => e.id === targetId) || events[0] || null;
+    if (found) selectEvent(found.id);
+    renderEventsList();
+  }, () => {});
+
+  window.selectEvent = (id) => {
+    const ev = events.find(e => e.id === id);
     if (!ev) return;
     activeEvent = ev;
     localStorage.setItem('rj_active_event', ev.id);
-    document.getElementById('active-event-banner').textContent = `Active: ${ev.name} (${ev.statusLabel})`;
+    document.getElementById('header-sub').textContent = `${ev.name} • ${ev.statusLabel}`;
     document.getElementById('scan-event-title').textContent = ev.name;
     document.getElementById('scan-status-label').textContent = ev.statusLabel;
+    document.getElementById('pin-event-subtitle').textContent = `Event: ${ev.name}`;
 
     if (unsubScans) unsubScans();
     unsubScans = onSnapshot(collection(db, 'events', ev.id, 'scans'), (snap) => {
       scans = {};
       snap.forEach(d => scans[d.id] = d.data());
-      renderRoster();
-      updateStats();
+      renderRoster(); updateStats();
     }, () => {});
     renderEventsList();
   };
 
-  window.switchTab = function(name) {
-    ['scan','admin','events','students','guests'].forEach(t => {
-      document.getElementById(`view-${t}`).classList.toggle('hidden', t !== name);
-      document.getElementById(`tab-${t}`).classList.toggle('active', t === name);
-    });
-  };
+  // Helper: build teacher-only scanner link
+  function getScannerLink(eventId) {
+    const base = window.location.origin + window.location.pathname;
+    return `${base}?mode=scan&event=${encodeURIComponent(eventId)}`;
+  }
 
-  // Create Event (with local fallback + clear error feedback)
-  window.createEvent = async function() {
+  function showMsg(id, text, ok=true) {
+    const el = document.getElementById(id);
+    el.textContent = text;
+    el.className = `status-msg ${ok ? 'status-ok' : 'status-warn'}`;
+    el.classList.remove('hidden');
+  }
+
+  // Publish Event
+  window.publishEvent = async () => {
     const name = document.getElementById('ev-name').value.trim();
     const statusLabel = document.getElementById('ev-status').value.trim() || 'Delivered';
     const pendingLabel = document.getElementById('ev-pending').value.trim() || 'Pending';
     const pin = document.getElementById('ev-pin').value.trim() || '2026';
-    if (!name) return alert('Enter an event name.');
+    if (!name) return alert('Please enter an Event / Activity Name.');
+
     const id = 'EV-' + Date.now();
     const evObj = { id, name, statusLabel, pendingLabel, pin, createdAt: Date.now() };
-
-    // Save locally immediately
     events.unshift(evObj);
     localStorage.setItem('rj_events', JSON.stringify(events));
-    localStorage.setItem('rj_active_event', id);
     selectEvent(id);
     document.getElementById('ev-name').value = '';
 
     try {
       await setDoc(doc(db, 'events', id), { name, statusLabel, pendingLabel, pin, createdAt: evObj.createdAt });
-      alert(`Event "${name}" created & synced!`);
+      showMsg('ev-msg', `✅ Published "${name}"! Copy its Teacher Scanner Link from Saved Events below.`, true);
     } catch (err) {
-      alert(`Event saved locally, but Firebase blocked sync: ${err.message}\nCheck Firestore Rules.`);
+      showMsg('ev-msg', `⚠️ Saved locally, but Firebase sync failed: ${err.message}. Check Firestore Rules.`, false);
+    }
+    renderEventsList();
+  };
+
+  // Delete Event
+  window.deleteEvent = async (id) => {
+    const ev = events.find(e => e.id === id);
+    if (!ev) return;
+    if (!confirm(`Delete event "${ev.name}"? This will remove it from Saved Events.`)) return;
+
+    events = events.filter(e => e.id !== id);
+    localStorage.setItem('rj_events', JSON.stringify(events));
+    if (activeEvent?.id === id) {
+      activeEvent = events[0] || null;
+      scans = {};
+      if (activeEvent) selectEvent(activeEvent.id);
+      else document.getElementById('header-sub').textContent = 'RJ-QR-Code-App • Admin Console';
+    }
+    renderEventsList(); renderRoster(); updateStats();
+
+    try { await deleteDoc(doc(db, 'events', id)); } catch {}
+  };
+
+  window.copyScannerLink = (id) => {
+    const url = getScannerLink(id);
+    if (navigator.clipboard) {
+      navigator.clipboard.writeText(url).then(() => alert('Teacher Scanner-Only link copied!\n\n' + url));
+    } else {
+      prompt('Copy this Teacher Scanner-Only link:', url);
     }
   };
 
   function renderEventsList() {
     const el = document.getElementById('events-list');
-    if (!events.length) { el.innerHTML = '<p class="text-xs text-slate-500">No events created yet.</p>'; return; }
-    el.innerHTML = events.map(ev => `
-      <div class="flex items-center justify-between p-2.5 rounded-lg border ${activeEvent?.id === ev.id ? 'border-slate-900 bg-slate-50' : 'border-slate-200'}">
-        <div>
-          <div class="font-bold text-sm">${ev.name}</div>
-          <div class="text-[11px] text-slate-500">Status: <b>${ev.statusLabel}</b> • Pending: ${ev.pendingLabel} • PIN: <b>${ev.pin}</b></div>
+    if (!events.length) { el.innerHTML = '<p class="sub">No events saved yet. Create one above!</p>'; return; }
+    el.innerHTML = events.map(ev => {
+      const isAct = activeEvent?.id === ev.id;
+      const link = getScannerLink(ev.id);
+      return `<div class="event-item ${isAct ? 'active-ev' : ''}">
+        <div class="ev-title">${ev.name} ${isAct ? '<span style="font-size:10px; background:#16a34a; color:#fff; padding:2px 6px; border-radius:99px; margin-left:6px;">ACTIVE</span>' : ''}</div>
+        <div class="ev-meta">Status: <b>${ev.statusLabel}</b> • Pending: ${ev.pendingLabel} • PIN: <b>${ev.pin}</b></div>
+        <div class="btn-row">
+          <button onclick="selectEvent('${ev.id}')" class="btn btn-sm ${isAct ? 'btn-primary' : 'btn-light'}">${isAct ? 'Selected' : 'Select'}</button>
+          <button onclick="copyScannerLink('${ev.id}')" class="btn btn-sm btn-blue">🔗 Copy Teacher Link</button>
+          <button onclick="deleteEvent('${ev.id}')" class="btn btn-sm btn-red">🗑 Delete</button>
         </div>
-        <button onclick="selectEvent('${ev.id}')" class="px-3 py-1 rounded-lg text-xs font-semibold ${activeEvent?.id === ev.id ? 'bg-emerald-600 text-white' : 'bg-slate-200'}">
-          ${activeEvent?.id === ev.id ? 'Active' : 'Use'}
-        </button>
-      </div>
-    `).join('');
+        <div class="share-box"><b>Teacher Scanner-Only Link:</b><br>${link}</div>
+      </div>`;
+    }).join('');
   }
 
-  // Import Students (flexible parser + instant local save + cloud sync)
-  window.importStudents = async function() {
+  // Tab Navigation (Admin)
+  window.switchTab = (name) => {
+    ['events','roster','students','guests'].forEach(t => {
+      document.getElementById(`view-${t}`).classList.toggle('hidden', t !== name);
+      document.getElementById(`tab-${t}`).classList.toggle('active', t === name);
+    });
+  };
+  window.openScannerFromAdmin = () => {
+    if (!activeEvent) return alert('Create or select an event first.');
+    document.getElementById('admin-shell').classList.add('hidden');
+    document.getElementById('scanner-shell').classList.remove('hidden');
+    document.getElementById('back-to-admin-btn').classList.remove('hidden');
+    document.getElementById('back-to-admin-btn2').classList.remove('hidden');
+  };
+  window.returnToAdmin = () => {
+    document.getElementById('scanner-shell').classList.add('hidden');
+    document.getElementById('admin-shell').classList.remove('hidden');
+  };
+
+  // Import Students
+  window.importStudents = async () => {
     const raw = document.getElementById('paste-box').value.trim();
     if (!raw) return alert('Paste your student list first.');
     const lines = raw.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
@@ -471,96 +653,76 @@
       else if (line.includes(',')) parts = line.split(',');
       else parts = line.split(/\s{2,}/);
       if (parts.length < 2) return;
-
       const roll = (parts[0] || '').trim().padStart(2, '0');
       const name = (parts[1] || '').trim();
       const cls  = (parts[2] || 'GEN').trim().replace(/\s+/g,'').toUpperCase();
       const gender = ((parts[3] || '').trim().toUpperCase()[0]) === 'F' ? 'F' : 'M';
       if (!name) return;
-      const id = `${yr}-${cls}-${roll}`;
-      newItems.push({ id, roll, name, cls, gender });
+      newItems.push({ id: `${yr}-${cls}-${roll}`, roll, name, cls, gender });
     });
 
-    if (!newItems.length) {
-      return alert('Could not read lines. Use format: 01  Aarav Patel  7A  M (tab or comma separated).');
-    }
+    if (!newItems.length) return alert('Format: 01  Aarav Patel  7A  M (tab or comma separated).');
 
-    // Merge into local list immediately so table & printing ALWAYS work
     const map = {};
     students.forEach(s => map[s.id] = s);
     newItems.forEach(s => map[s.id] = s);
     students = Object.values(map).sort((a,b) => (a.cls||'').localeCompare(b.cls||'') || (a.id||'').localeCompare(b.id||''));
     localStorage.setItem('rj_students', JSON.stringify(students));
-    renderStudentsTable();
-    renderRoster();
-    updateStats();
+    renderStudentsTable(); renderRoster(); updateStats();
     document.getElementById('paste-box').value = '';
-    showSaveStatus(`✅ Saved ${newItems.length} students locally! Syncing to cloud...`, true);
+    showMsg('save-status', `✅ Saved ${newItems.length} students! Syncing to Firebase...`, true);
 
     try {
       const batch = writeBatch(db);
       newItems.forEach(s => batch.set(doc(db, 'students', s.id), { roll: s.roll, name: s.name, cls: s.cls, gender: s.gender }));
       await batch.commit();
-      showSaveStatus(`✅ Saved ${newItems.length} students locally & synced to Firebase!`, true);
+      showMsg('save-status', `✅ Saved ${newItems.length} students locally & synced to Firebase!`, true);
     } catch (err) {
-      showSaveStatus(`⚠️ Saved ${newItems.length} students locally (you can print QRs now!), but Firebase sync failed: ${err.message}`, false);
+      showMsg('save-status', `⚠️ Saved ${newItems.length} students locally (ready to print!), but Firebase sync failed: ${err.message}`, false);
     }
   };
 
-  window.clearLocalStudents = function() {
-    if (!confirm('Clear the student list from this device?')) return;
-    students = [];
-    localStorage.removeItem('rj_students');
-    renderStudentsTable();
-    renderRoster();
-    updateStats();
+  window.clearLocalStudents = () => {
+    if (!confirm('Clear student list from this device?')) return;
+    students = []; localStorage.removeItem('rj_students');
+    renderStudentsTable(); renderRoster(); updateStats();
   };
 
   function renderStudentsTable() {
+    document.getElementById('student-count').textContent = students.length;
     const tb = document.getElementById('students-tbody');
     if (!students.length) {
-      tb.innerHTML = '<tr><td colspan="5" class="p-4 text-center text-slate-400">No students saved yet. Paste your list above and click Save Students.</td></tr>';
+      tb.innerHTML = '<tr><td colspan="5" style="text-align:center; color:#94a3b8; padding:16px;">No students saved yet.</td></tr>';
       return;
     }
     tb.innerHTML = students.map(s => `
       <tr>
-        <td class="p-2 font-mono font-bold">${s.id}</td>
-        <td class="p-2">${s.name}</td>
-        <td class="p-2">${s.cls}</td>
-        <td class="p-2">${s.gender}</td>
-        <td class="p-2 text-right">
-          <button onclick="printSingleQR('${s.id}')" class="text-xs bg-slate-100 border px-2 py-1 rounded font-semibold">Print</button>
-        </td>
+        <td style="font-family:monospace; font-weight:800;">${s.id}</td>
+        <td>${s.name}</td>
+        <td>${s.cls}</td>
+        <td>${s.gender}</td>
+        <td style="text-align:right;"><button onclick="printSingleQR('${s.id}')" class="btn btn-light btn-sm">Print</button></td>
       </tr>
     `).join('');
   }
 
-  // Max-Density A4 Printing (fixed for Edge & mobile)
+  // Max-Density A4 Print
   function triggerPrint(items) {
     const area = document.getElementById('print-area');
     area.innerHTML = '';
     items.forEach(item => {
-      const tile = document.createElement('div');
-      tile.className = 'qr-tile';
+      const tile = document.createElement('div'); tile.className = 'qr-tile';
       const box = document.createElement('div');
-      const idEl = document.createElement('div');
-      idEl.className = 'qr-id';
-      idEl.textContent = item.id;
-      const nmEl = document.createElement('div');
-      nmEl.className = 'qr-name';
-      nmEl.textContent = item.label || '';
-      tile.appendChild(box);
-      tile.appendChild(idEl);
-      tile.appendChild(nmEl);
+      const idEl = document.createElement('div'); idEl.className = 'qr-id'; idEl.textContent = item.id;
+      const nmEl = document.createElement('div'); nmEl.className = 'qr-name'; nmEl.textContent = item.label || '';
+      tile.append(box, idEl, nmEl);
       area.appendChild(tile);
       new QRCode(box, { text: item.id, width: 128, height: 128, correctLevel: QRCode.CorrectLevel.M });
     });
-    // Wait briefly so all QR canvases/images finish drawing before opening print dialog
     setTimeout(() => window.print(), 600);
   }
-
   window.printAllQRs = () => {
-    if (!students.length) return alert('No students saved yet. Paste your list and click Save Students first.');
+    if (!students.length) return alert('Save your student list first.');
     triggerPrint(students.map(s => ({ id: s.id, label: s.name })));
   };
   window.printSingleQR = (id) => {
@@ -568,11 +730,10 @@
     if (s) triggerPrint([{ id: s.id, label: s.name }]);
   };
 
-  // Emergency Guest QRs
+  // Guests
   window.generateSingleGuest = () => {
     const label = document.getElementById('guest-label').value.trim() || 'Guest';
-    const num = String(Math.floor(100 + Math.random() * 900));
-    const gid = `G-${num}`;
+    const gid = `G-${Math.floor(100 + Math.random()*900)}`;
     const box = document.getElementById('guest-qr-canvas');
     box.innerHTML = '';
     new QRCode(box, { text: gid, width: 160, height: 160, correctLevel: QRCode.CorrectLevel.M });
@@ -581,76 +742,61 @@
   };
   window.printBlankGuests = (n) => {
     const items = [];
-    for (let i = 1; i <= n; i++) {
-      items.push({ id: `G-${String(Date.now()).slice(-3)}${String(i).padStart(2,'0')}`, label: 'GUEST PASS' });
-    }
+    for (let i = 1; i <= n; i++) items.push({ id: `G-${String(Date.now()).slice(-3)}${String(i).padStart(2,'0')}`, label: 'GUEST PASS' });
     triggerPrint(items);
   };
 
-  // Scanner Unlock & Start
-  window.unlockScanner = function() {
-    if (!activeEvent) return alert('Please create an Event first in the Events tab.');
-    const pin = document.getElementById('pin-input').value.trim();
-    if (pin !== String(activeEvent.pin)) return alert(`Wrong PIN! Current event PIN is ${activeEvent.pin}.`);
+  // Scanner
+  window.unlockScanner = () => {
+    if (!activeEvent) return alert('No active event found.');
+    if (document.getElementById('pin-input').value.trim() !== String(activeEvent.pin)) {
+      return alert(`Wrong PIN! Check with admin.`);
+    }
     counterName = document.getElementById('counter-name').value.trim() || 'Counter 1';
     localStorage.setItem('rj_counter', counterName);
     document.getElementById('scan-counter-label').textContent = counterName;
     document.getElementById('pin-gate').classList.add('hidden');
     document.getElementById('scanner-ui').classList.remove('hidden');
-    startCamera();
+    if (!scannerInstance) {
+      scannerInstance = new Html5Qrcode('reader');
+      scannerInstance.start(
+        { facingMode: 'environment' },
+        { fps: 12, qrbox: { width: 220, height: 220 } },
+        (text) => handleScan(text.trim()),
+        () => {}
+      ).catch(() => alert('Camera error: Open in Chrome/Safari and allow camera access.'));
+    }
   };
-
-  function startCamera() {
-    if (scannerInstance) return;
-    scannerInstance = new Html5Qrcode('reader');
-    scannerInstance.start(
-      { facingMode: 'environment' },
-      { fps: 12, qrbox: { width: 220, height: 220 } },
-      (decodedText) => handleScan(decodedText.trim()),
-      () => {}
-    ).catch(() => alert('Camera error: Open this link in Chrome/Edge/Safari and allow camera access.'));
-  }
 
   async function handleScan(code) {
     if (isProcessingScan || !activeEvent || !code) return;
     isProcessingScan = true;
-
     const existing = scans[code];
     if (existing) {
-      beepError();
+      beepErr();
       showFlash('red', 'ALREADY SCANNED', `${existing.time} • ${existing.counter}`, 1400);
       return;
     }
-
     const isGuest = code.startsWith('G-');
-    const student = students.find(s => s.id === code);
-    const nowTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-
+    const st = students.find(s => s.id === code);
     const record = {
       status: activeEvent.statusLabel,
-      time: nowTime,
-      counter: counterName,
-      isGuest,
-      label: isGuest ? 'Guest Pass' : (student ? student.name : 'Unlisted ID'),
+      time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      counter: counterName, isGuest,
+      label: isGuest ? 'Guest Pass' : (st ? st.name : 'Unlisted ID'),
       ts: Date.now()
     };
-
     if (isGuest) { beepGuest(); showFlash('blue', '', '', 650); }
-    else { beepSuccess(); showFlash('green', '', '', 600); }
+    else { beepOk(); showFlash('green', '', '', 600); }
 
     scans[code] = record;
-    renderRoster();
-    updateStats();
-
-    try {
-      await setDoc(doc(db, 'events', activeEvent.id, 'scans', code), record);
-    } catch {}
+    renderRoster(); updateStats();
+    try { await setDoc(doc(db, 'events', activeEvent.id, 'scans', code), record); } catch {}
 
     lastScanUndo = { eventId: activeEvent.id, code };
-    const uBtn = document.getElementById('undo-btn');
-    uBtn.classList.remove('hidden');
+    document.getElementById('undo-btn').classList.remove('hidden');
     clearTimeout(undoTimer);
-    undoTimer = setTimeout(() => { uBtn.classList.add('hidden'); lastScanUndo = null; }, 5000);
+    undoTimer = setTimeout(() => { document.getElementById('undo-btn').classList.add('hidden'); lastScanUndo = null; }, 5000);
   }
 
   window.undoLastScan = async () => {
@@ -662,21 +808,18 @@
     lastScanUndo = null;
   };
 
-  function showFlash(color, title, sub, duration) {
+  function showFlash(color, title, sub, dur) {
     const el = document.getElementById('scanner-flash');
     const dot = document.getElementById('flash-dot');
     document.getElementById('flash-title').textContent = title;
     document.getElementById('flash-sub').textContent = sub;
-    if (color === 'green') { el.style.background = 'rgba(20, 83, 45, 0.88)'; dot.className = 'green-dot'; }
-    else if (color === 'blue') { el.style.background = 'rgba(30, 58, 138, 0.88)'; dot.className = 'blue-dot'; }
-    else { el.style.background = 'rgba(185, 28, 28, 0.96)'; dot.className = ''; }
+    if (color === 'green') { el.style.background = 'rgba(20,83,45,0.9)'; dot.className = 'dot-circle dot-green'; }
+    else if (color === 'blue') { el.style.background = 'rgba(30,58,138,0.9)'; dot.className = 'dot-circle dot-blue'; }
+    else { el.style.background = 'rgba(185,28,28,0.96)'; dot.className = ''; }
     el.style.display = 'flex';
-    setTimeout(() => { el.style.display = 'none'; isProcessingScan = false; }, duration);
+    setTimeout(() => { el.style.display = 'none'; isProcessingScan = false; }, dur);
   }
-  window.dismissFlash = () => {
-    document.getElementById('scanner-flash').style.display = 'none';
-    isProcessingScan = false;
-  };
+  window.dismissFlash = () => { document.getElementById('scanner-flash').style.display = 'none'; isProcessingScan = false; };
 
   window.openManualSearch = () => {
     document.getElementById('manual-box').classList.toggle('hidden');
@@ -687,9 +830,9 @@
     const res = students.filter(s => !q || s.name.toLowerCase().includes(q) || s.id.toLowerCase().includes(q)).slice(0, 15);
     document.getElementById('manual-results').innerHTML = res.map(s => {
       const done = !!scans[s.id];
-      return `<div class="flex justify-between items-center py-2">
-        <div><b>${s.name}</b> <span class="text-xs text-slate-500">(${s.cls} • ${s.id})</span></div>
-        <button onclick="handleManualMark('${s.id}')" class="px-2.5 py-1 rounded text-xs font-bold ${done ? 'bg-red-100 text-red-700' : 'bg-emerald-600 text-white'}">${done ? 'Scanned' : 'Mark'}</button>
+      return `<div style="display:flex; justify-content:space-between; align-items:center; padding:8px 0; border-bottom:1px solid #f1f5f9;">
+        <div><b>${s.name}</b> <span style="font-size:11px; color:#64748b;">(${s.cls} • ${s.id})</span></div>
+        <button onclick="handleManualMark('${s.id}')" class="btn btn-sm ${done ? 'btn-red' : 'btn-green'}">${done ? 'Scanned' : 'Mark'}</button>
       </div>`;
     }).join('');
   };
@@ -703,24 +846,21 @@
     const totB = students.filter(s => s.gender === 'M').length;
     const totG = students.filter(s => s.gender === 'F').length;
     let done = 0, doneB = 0, doneG = 0;
-    students.forEach(s => {
-      if (scans[s.id]) { done++; if (s.gender === 'M') doneB++; else doneG++; }
-    });
+    students.forEach(s => { if (scans[s.id]) { done++; if (s.gender === 'M') doneB++; else doneG++; } });
     const guests = Object.values(scans).filter(x => x.isGuest).length;
-    const pend = total - done, pendB = totB - doneB, pendG = totG - doneG;
 
     document.getElementById('mini-pill').textContent = `${done} / ${total}`;
     document.getElementById('ms-total').textContent = total;
     document.getElementById('ms-done').textContent = done;
-    document.getElementById('ms-pend').textContent = pend;
+    document.getElementById('ms-pend').textContent = total - done;
     document.getElementById('ms-guest').textContent = guests;
 
     document.getElementById('st-total').textContent = total;
     document.getElementById('st-total-mf').textContent = `B: ${totB} | G: ${totG}`;
     document.getElementById('st-done').textContent = done;
     document.getElementById('st-done-mf').textContent = `B: ${doneB} | G: ${doneG}`;
-    document.getElementById('st-pend').textContent = pend;
-    document.getElementById('st-pend-mf').textContent = `B: ${pendB} | G: ${pendG}`;
+    document.getElementById('st-pend').textContent = total - done;
+    document.getElementById('st-pend-mf').textContent = `B: ${totB - doneB} | G: ${totG - doneG}`;
     document.getElementById('st-guest').textContent = guests;
   }
 
@@ -732,24 +872,20 @@
       .filter(s => !q || s.name.toLowerCase().includes(q) || s.cls.toLowerCase().includes(q) || s.id.toLowerCase().includes(q))
       .map(s => {
         const sc = scans[s.id];
-        return `<tr class="${sc ? 'bg-red-100 text-red-900 font-semibold' : ''}">
-          <td class="p-2 font-mono">${s.id}</td>
-          <td class="p-2">${s.name}</td>
-          <td class="p-2">${s.cls}</td>
-          <td class="p-2">${s.gender}</td>
-          <td class="p-2">${sc ? sc.status : pendLabel}</td>
-          <td class="p-2 text-[11px]">${sc ? `${sc.time} • ${sc.counter}` : '—'}</td>
+        return `<tr class="${sc ? 'row-scanned' : ''}">
+          <td style="font-family:monospace;">${s.id}</td>
+          <td>${s.name}</td>
+          <td>${s.cls}</td>
+          <td>${s.gender}</td>
+          <td>${sc ? sc.status : pendLabel}</td>
+          <td style="font-size:11px;">${sc ? `${sc.time} • ${sc.counter}` : '—'}</td>
         </tr>`;
       });
     Object.entries(scans).forEach(([id, sc]) => {
       if (sc.isGuest && (!q || id.toLowerCase().includes(q) || 'guest'.includes(q))) {
-        rows.push(`<tr class="bg-blue-50 text-blue-900 font-semibold">
-          <td class="p-2 font-mono">${id}</td>
-          <td class="p-2">Guest Pass</td>
-          <td class="p-2">—</td>
-          <td class="p-2">—</td>
-          <td class="p-2">${sc.status}</td>
-          <td class="p-2 text-[11px]">${sc.time} • ${sc.counter}</td>
+        rows.push(`<tr class="row-guest">
+          <td style="font-family:monospace;">${id}</td><td>Guest Pass</td><td>—</td><td>—</td>
+          <td>${sc.status}</td><td style="font-size:11px;">${sc.time} • ${sc.counter}</td>
         </tr>`);
       }
     });
