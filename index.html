@@ -1,0 +1,730 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<title>RJ-QR-Code-App | Multi-Event Tracker</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+<style>
+  /* Screen styles */
+  body { font-family: system-ui, -apple-system, sans-serif; background: #f1f5f9; }
+  .tab-btn.active { background: #0f172a; color: #fff; }
+  #scanner-flash {
+    position: fixed; inset: 0; z-index: 9999; display: none;
+    align-items: center; justify-content: center; flex-direction: column;
+    transition: opacity 0.15s ease;
+  }
+  .green-dot {
+    width: 190px; height: 190px; border-radius: 9999px;
+    background: #22c55e; box-shadow: 0 0 60px rgba(34,197,94,0.85);
+    border: 8px solid #fff;
+  }
+  .blue-dot {
+    width: 190px; height: 190px; border-radius: 9999px;
+    background: #2563eb; box-shadow: 0 0 60px rgba(37,99,235,0.85);
+    border: 8px solid #fff;
+  }
+  #reader video { width: 100% !important; height: auto !important; border-radius: 12px; }
+
+  /* Maximum-density A4 Print Styles (~60-70 tiny QRs per page) */
+  #print-area { display: none; }
+  @media print {
+    @page { size: A4 portrait; margin: 4mm; }
+    body * { visibility: hidden; }
+    #print-area, #print-area * { visibility: visible; }
+    #print-area {
+      display: grid !important;
+      position: absolute; left: 0; top: 0; width: 100%;
+      grid-template-columns: repeat(7, 1fr);
+      gap: 1.5mm;
+      background: #fff;
+    }
+    .qr-tile {
+      border: 0.5pt dashed #64748b;
+      padding: 1.5mm 1mm;
+      text-align: center;
+      page-break-inside: avoid;
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+    }
+    .qr-tile canvas, .qr-tile img {
+      width: 21mm !important; height: 21mm !important; margin: 0 auto;
+    }
+    .qr-id { font-size: 6.5pt; font-weight: 800; margin-top: 0.8mm; line-height: 1.05; color: #000; }
+    .qr-name { font-size: 5.5pt; line-height: 1.05; color: #111; max-width: 24mm; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  }
+</style>
+</head>
+<body class="text-slate-900 min-h-screen flex flex-col">
+
+<!-- Top Header -->
+<header class="bg-slate-900 text-white px-4 py-3 flex items-center justify-between shadow-md">
+  <div>
+    <h1 class="text-lg font-bold tracking-tight">RJ-QR-Code-App</h1>
+    <p id="active-event-banner" class="text-xs text-slate-300">No active event selected</p>
+  </div>
+  <div class="flex items-center gap-2">
+    <span id="conn-badge" class="text-[11px] px-2 py-0.5 rounded-full bg-emerald-600 font-semibold">Live</span>
+  </div>
+</header>
+
+<!-- Navigation Tabs -->
+<nav class="bg-white border-b border-slate-200 px-2 py-2 flex gap-1.5 overflow-x-auto shadow-sm">
+  <button onclick="switchTab('scan')" id="tab-scan" class="tab-btn active px-3 py-1.5 rounded-lg text-sm font-semibold whitespace-nowrap bg-slate-100">📷 Scanner</button>
+  <button onclick="switchTab('admin')" id="tab-admin" class="tab-btn px-3 py-1.5 rounded-lg text-sm font-semibold whitespace-nowrap bg-slate-100">📊 Live Roster</button>
+  <button onclick="switchTab('events')" id="tab-events" class="tab-btn px-3 py-1.5 rounded-lg text-sm font-semibold whitespace-nowrap bg-slate-100">🎯 Events</button>
+  <button onclick="switchTab('students')" id="tab-students" class="tab-btn px-3 py-1.5 rounded-lg text-sm font-semibold whitespace-nowrap bg-slate-100">🖨️ Students & QR</button>
+  <button onclick="switchTab('guests')" id="tab-guests" class="tab-btn px-3 py-1.5 rounded-lg text-sm font-semibold whitespace-nowrap bg-slate-100">🎫 Guest QRs</button>
+</nav>
+
+<main class="flex-1 p-3 max-w-4xl w-full mx-auto">
+
+  <!-- TAB 1: RAPID ZERO-TEXT SCANNER -->
+  <section id="view-scan" class="space-y-3">
+    <!-- PIN Gate -->
+    <div id="pin-gate" class="bg-white rounded-xl p-5 shadow-sm border border-slate-200 max-w-sm mx-auto mt-4">
+      <h2 class="font-bold text-base mb-1">Teacher Scanner Access</h2>
+      <p class="text-xs text-slate-500 mb-3">Enter your counter name & event PIN to begin rapid scanning.</p>
+      <label class="block text-xs font-semibold mb-1">Counter / Gate Name</label>
+      <input id="counter-name" type="text" placeholder="e.g. Gate 1 or Bus 2" class="w-full border rounded-lg px-3 py-2 text-sm mb-3" />
+      <label class="block text-xs font-semibold mb-1">4-Digit Event PIN</label>
+      <input id="pin-input" type="password" inputmode="numeric" maxlength="6" placeholder="Default: 2026" class="w-full border rounded-lg px-3 py-2 text-sm mb-3" />
+      <button onclick="unlockScanner()" class="w-full bg-slate-900 text-white py-2.5 rounded-lg font-semibold text-sm">Unlock Camera</button>
+    </div>
+
+    <!-- Active Scanner -->
+    <div id="scanner-ui" class="hidden space-y-3">
+      <div class="flex items-center justify-between bg-white px-3 py-2 rounded-xl border border-slate-200 shadow-sm">
+        <div class="text-xs">
+          <div class="font-bold text-slate-800" id="scan-event-title">—</div>
+          <div class="text-slate-500">Status: <span id="scan-status-label" class="font-semibold text-emerald-700">—</span> • <span id="scan-counter-label">—</span></div>
+        </div>
+        <button onclick="toggleMiniStats()" id="mini-pill" class="bg-slate-900 text-white text-xs font-bold px-3 py-1.5 rounded-full">0 / 0</button>
+      </div>
+
+      <!-- On-demand mini stats -->
+      <div id="mini-stats-box" class="hidden grid grid-cols-4 gap-2 text-center bg-white p-2.5 rounded-xl border border-slate-200">
+        <div><div class="text-[10px] text-slate-500">TOTAL</div><div id="ms-total" class="font-bold text-sm">0</div></div>
+        <div><div class="text-[10px] text-emerald-600">SCANNED</div><div id="ms-done" class="font-bold text-sm text-emerald-700">0</div></div>
+        <div><div class="text-[10px] text-amber-600">PENDING</div><div id="ms-pend" class="font-bold text-sm text-amber-700">0</div></div>
+        <div><div class="text-[10px] text-blue-600">GUESTS</div><div id="ms-guest" class="font-bold text-sm text-blue-700">0</div></div>
+      </div>
+
+      <!-- Camera Feed -->
+      <div class="bg-black rounded-2xl overflow-hidden shadow-md relative p-1">
+        <div id="reader" class="w-full"></div>
+      </div>
+
+      <!-- Action Bar -->
+      <div class="flex gap-2">
+        <button onclick="openManualSearch()" class="flex-1 bg-white border border-slate-300 py-2.5 rounded-xl text-sm font-semibold shadow-sm">🔍 Manual Search</button>
+        <button onclick="undoLastScan()" id="undo-btn" class="hidden bg-amber-100 border border-amber-300 text-amber-900 px-4 py-2.5 rounded-xl text-sm font-semibold">↩ Undo</button>
+      </div>
+
+      <!-- Manual Search Modal/Drawer -->
+      <div id="manual-box" class="hidden bg-white rounded-xl p-3 border border-slate-200 shadow-sm space-y-2">
+        <div class="flex justify-between items-center">
+          <span class="text-xs font-bold">Lost Card? Search Student Name / Roll</span>
+          <button onclick="document.getElementById('manual-box').classList.add('hidden')" class="text-xs text-slate-500">Close</button>
+        </div>
+        <input id="manual-search-input" oninput="renderManualResults()" type="text" placeholder="Type name or ID (e.g. Rahul or 26-7A)" class="w-full border rounded-lg px-3 py-2 text-sm" />
+        <div id="manual-results" class="max-h-48 overflow-y-auto divide-y text-sm"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 2: LIVE ADMIN ROSTER & STATS -->
+  <section id="view-admin" class="hidden space-y-3">
+    <div class="flex flex-wrap items-center justify-between gap-2 bg-white p-3 rounded-xl border border-slate-200 shadow-sm">
+      <div>
+        <h2 class="font-bold text-sm">Live Admin Dashboard</h2>
+        <p class="text-xs text-slate-500">Rows turn <span class="text-red-600 font-bold">RED</span> automatically when scanned.</p>
+      </div>
+      <div class="flex gap-2">
+        <button onclick="toggleAdminStats()" class="bg-slate-100 border border-slate-300 px-3 py-1.5 rounded-lg text-xs font-semibold">📈 Show/Hide Summary</button>
+        <button onclick="exportCSV()" class="bg-emerald-700 text-white px-3 py-1.5 rounded-lg text-xs font-semibold">⬇ Export CSV</button>
+      </div>
+    </div>
+
+    <!-- On-Demand Full Analytics -->
+    <div id="admin-stats-panel" class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+      <div class="bg-white p-3 rounded-xl border border-slate-200">
+        <div class="text-[11px] font-semibold text-slate-500">TOTAL STUDENTS</div>
+        <div id="st-total" class="text-2xl font-extrabold">0</div>
+        <div id="st-total-mf" class="text-[11px] text-slate-500">B: 0 | G: 0</div>
+      </div>
+      <div class="bg-emerald-50 p-3 rounded-xl border border-emerald-200">
+        <div class="text-[11px] font-semibold text-emerald-700">SCANNED</div>
+        <div id="st-done" class="text-2xl font-extrabold text-emerald-800">0</div>
+        <div id="st-done-mf" class="text-[11px] text-emerald-700">B: 0 | G: 0</div>
+      </div>
+      <div class="bg-amber-50 p-3 rounded-xl border border-amber-200">
+        <div class="text-[11px] font-semibold text-amber-700">PENDING</div>
+        <div id="st-pend" class="text-2xl font-extrabold text-amber-800">0</div>
+        <div id="st-pend-mf" class="text-[11px] text-amber-700">B: 0 | G: 0</div>
+      </div>
+      <div class="bg-blue-50 p-3 rounded-xl border border-blue-200">
+        <div class="text-[11px] font-semibold text-blue-700">GUESTS / EXTRA</div>
+        <div id="st-guest" class="text-2xl font-extrabold text-blue-800">0</div>
+        <div class="text-[11px] text-blue-700">Emergency passes</div>
+      </div>
+    </div>
+
+    <input id="roster-filter" oninput="renderRoster()" type="text" placeholder="Filter by name, class, or ID..." class="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-sm shadow-sm" />
+
+    <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-x-auto">
+      <table class="w-full text-left text-xs">
+        <thead class="bg-slate-100 text-slate-600 uppercase">
+          <tr>
+            <th class="p-2">ID</th>
+            <th class="p-2">Name</th>
+            <th class="p-2">Class</th>
+            <th class="p-2">M/F</th>
+            <th class="p-2">Status</th>
+            <th class="p-2">Time / Counter</th>
+          </tr>
+        </thead>
+        <tbody id="roster-tbody" class="divide-y divide-slate-100"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- TAB 3: EVENT MANAGER -->
+  <section id="view-events" class="hidden space-y-3">
+    <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm space-y-3">
+      <h2 class="font-bold text-base">Create New Event / Activity</h2>
+      <div class="grid sm:grid-cols-2 gap-2.5">
+        <div>
+          <label class="block text-xs font-semibold mb-1">Event / Activity Name</label>
+          <input id="ev-name" type="text" placeholder="e.g. Annual Day Refreshments" class="w-full border rounded-lg px-3 py-2 text-sm" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold mb-1">Status Label (on scan)</label>
+          <input id="ev-status" type="text" value="Delivered" placeholder="e.g. Present, Submitted, Issued" class="w-full border rounded-lg px-3 py-2 text-sm" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold mb-1">Pending Label (unscanned)</label>
+          <input id="ev-pending" type="text" value="Pending" placeholder="e.g. Absent, Not Submitted" class="w-full border rounded-lg px-3 py-2 text-sm" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold mb-1">Scanner PIN</label>
+          <input id="ev-pin" type="text" value="2026" class="w-full border rounded-lg px-3 py-2 text-sm" />
+        </div>
+      </div>
+      <button onclick="createEvent()" class="bg-slate-900 text-white px-4 py-2 rounded-lg text-sm font-semibold">+ Create & Activate Event</button>
+    </div>
+
+    <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm space-y-2">
+      <h3 class="font-bold text-sm">Saved Events</h3>
+      <div id="events-list" class="space-y-2 text-sm"></div>
+    </div>
+  </section>
+
+  <!-- TAB 4: STUDENTS & MAX-DENSITY QR PRINTING -->
+  <section id="view-students" class="hidden space-y-3">
+    <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm space-y-3">
+      <h2 class="font-bold text-base">Paste Master Student List</h2>
+      <p class="text-xs text-slate-600">Copy straight from Excel (tab or comma separated): <b>Roll No | Name | Class & Div | Gender (M/F)</b><br>QR IDs are generated automatically as short permanent codes like <b>26-7A-01</b>.</p>
+      <textarea id="paste-box" rows="5" placeholder="01	Rahul Sharma	7A	M
+02	Priya Patel	7A	F
+03	Kabir Singh	7B	M" class="w-full border rounded-lg p-2.5 text-xs font-mono"></textarea>
+      <div class="flex flex-wrap gap-2">
+        <button onclick="importStudents()" class="bg-slate-900 text-white px-4 py-2 rounded-lg text-sm font-semibold">Save Students to Database</button>
+        <button onclick="printAllQRs()" class="bg-emerald-700 text-white px-4 py-2 rounded-lg text-sm font-semibold">🖨️ Print All QRs (Max Density A4)</button>
+      </div>
+    </div>
+
+    <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-x-auto">
+      <table class="w-full text-left text-xs">
+        <thead class="bg-slate-100 text-slate-600 uppercase">
+          <tr>
+            <th class="p-2">Permanent ID</th>
+            <th class="p-2">Name</th>
+            <th class="p-2">Class</th>
+            <th class="p-2">M/F</th>
+            <th class="p-2 text-right">Reprint</th>
+          </tr>
+        </thead>
+        <tbody id="students-tbody" class="divide-y divide-slate-100"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- TAB 5: EMERGENCY GUEST QR GENERATOR -->
+  <section id="view-guests" class="hidden space-y-3">
+    <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm space-y-3">
+      <h2 class="font-bold text-base">Emergency Guest / Extra QR Pass</h2>
+      <p class="text-xs text-slate-600">Create instant <b>G-</b> tagged QR codes for walk-in guests, drivers, or VIPs. They count separately under <b>Guests / Extra</b>.</p>
+      <div class="flex flex-wrap gap-2">
+        <input id="guest-label" type="text" placeholder="Optional label (e.g. Chief Guest)" class="flex-1 min-w-[180px] border rounded-lg px-3 py-2 text-sm" />
+        <button onclick="generateSingleGuest()" class="bg-blue-700 text-white px-4 py-2 rounded-lg text-sm font-semibold">+ Create Guest QR</button>
+        <button onclick="printBlankGuests(14)" class="bg-slate-800 text-white px-4 py-2 rounded-lg text-sm font-semibold">🖨️ Print 14 Emergency Passes</button>
+      </div>
+      <div id="guest-qr-preview" class="hidden flex flex-col items-center p-4 bg-blue-50 border border-blue-200 rounded-xl">
+        <div id="guest-qr-canvas" class="bg-white p-2 rounded-lg shadow-sm"></div>
+        <div id="guest-qr-text" class="font-bold text-blue-900 mt-2 text-sm"></div>
+      </div>
+    </div>
+  </section>
+
+</main>
+
+<!-- FULL-SCREEN INSTANT FEEDBACK FLASH -->
+<div id="scanner-flash" onclick="dismissFlash()">
+  <div id="flash-dot"></div>
+  <div id="flash-title" class="text-white text-2xl font-extrabold mt-4 text-center px-4"></div>
+  <div id="flash-sub" class="text-white/90 text-sm font-semibold mt-1 text-center px-6"></div>
+</div>
+
+<!-- HIDDEN PRINT AREA (MAX DENSITY A4) -->
+<div id="print-area"></div>
+
+<!-- FIREBASE SDK -->
+<script type="module">
+  import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+  import {
+    getFirestore, enableIndexedDbPersistence,
+    collection, doc, setDoc, getDoc, getDocs, onSnapshot, deleteDoc, serverTimestamp, writeBatch
+  } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+  const firebaseConfig = {
+    apiKey: "AIzaSyDNANlwEaUzxz1RjU2-Cvx6o_8hFFsM2ZQ",
+    authDomain: "rj-qr-code-app.firebaseapp.com",
+    projectId: "rj-qr-code-app",
+    storageBucket: "rj-qr-code-app.firebasestorage.app",
+    messagingSenderId: "194774491878",
+    appId: "1:194774491878:web:f656d2cd69d442bbd95127"
+  };
+
+  const app = initializeApp(firebaseConfig);
+  const db = getFirestore(app);
+  enableIndexedDbPersistence(db).catch(() => {});
+
+  // App State
+  let students = [];
+  let events = [];
+  let activeEvent = null;
+  let scans = {}; // { id: { status, time, counter, isGuest, label } }
+  let unsubScans = null;
+  let scannerInstance = null;
+  let isProcessingScan = false;
+  let lastScanUndo = null;
+  let undoTimer = null;
+  let counterName = localStorage.getItem('rj_counter') || 'Counter 1';
+  document.getElementById('counter-name').value = counterName;
+
+  // Audio feedback (Web Audio API - no files needed)
+  function playTone(freq, duration, type='sine') {
+    try {
+      const ctx = new (window.AudioContext || window.webkitAudioContext)();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = type; osc.frequency.value = freq;
+      osc.connect(gain); gain.connect(ctx.destination);
+      osc.start();
+      gain.gain.exponentialRampToValueAtTime(0.00001, ctx.currentTime + duration);
+      osc.stop(ctx.currentTime + duration);
+    } catch {}
+  }
+  const beepSuccess = () => { playTone(980, 0.14, 'sine'); if (navigator.vibrate) navigator.vibrate(50); };
+  const beepGuest   = () => { playTone(1180, 0.12, 'triangle'); setTimeout(() => playTone(1480, 0.14, 'triangle'), 90); if (navigator.vibrate) navigator.vibrate([40,40,40]); };
+  const beepError   = () => { playTone(210, 0.22, 'sawtooth'); setTimeout(() => playTone(170, 0.26, 'sawtooth'), 180); if (navigator.vibrate) navigator.vibrate([220, 80, 220]); };
+
+  // Online/Offline Badge
+  const updateConn = () => {
+    const b = document.getElementById('conn-badge');
+    if (navigator.onLine) { b.textContent = 'Live'; b.className = 'text-[11px] px-2 py-0.5 rounded-full bg-emerald-600 font-semibold'; }
+    else { b.textContent = 'Offline Queue'; b.className = 'text-[11px] px-2 py-0.5 rounded-full bg-amber-600 font-semibold'; }
+  };
+  window.addEventListener('online', updateConn);
+  window.addEventListener('offline', updateConn);
+  updateConn();
+
+  // Live Listeners: Students & Events
+  onSnapshot(collection(db, 'students'), (snap) => {
+    students = snap.docs.map(d => ({ id: d.id, ...d.data() }))
+      .sort((a,b) => (a.cls||'').localeCompare(b.cls||'') || (a.id||'').localeCompare(b.id||''));
+    renderStudentsTable();
+    renderRoster();
+    updateStats();
+  });
+
+  onSnapshot(collection(db, 'events'), (snap) => {
+    events = snap.docs.map(d => ({ id: d.id, ...d.data() }))
+      .sort((a,b) => (b.createdAt||0) - (a.createdAt||0));
+    const savedId = localStorage.getItem('rj_active_event');
+    const found = events.find(e => e.id === savedId) || events[0] || null;
+    if (found && (!activeEvent || activeEvent.id !== found.id)) {
+      selectEvent(found.id);
+    } else if (!found) {
+      document.getElementById('active-event-banner').textContent = 'No event yet — create one in Events tab';
+    }
+    renderEventsList();
+  });
+
+  window.selectEvent = function(eventId) {
+    const ev = events.find(e => e.id === eventId);
+    if (!ev) return;
+    activeEvent = ev;
+    localStorage.setItem('rj_active_event', ev.id);
+    document.getElementById('active-event-banner').textContent = `Active: ${ev.name} (${ev.statusLabel})`;
+    document.getElementById('scan-event-title').textContent = ev.name;
+    document.getElementById('scan-status-label').textContent = ev.statusLabel;
+
+    if (unsubScans) unsubScans();
+    unsubScans = onSnapshot(collection(db, 'events', ev.id, 'scans'), (snap) => {
+      scans = {};
+      snap.forEach(d => scans[d.id] = d.data());
+      renderRoster();
+      updateStats();
+    });
+    renderEventsList();
+  };
+
+  // Tabs
+  window.switchTab = function(name) {
+    ['scan','admin','events','students','guests'].forEach(t => {
+      document.getElementById(`view-${t}`).classList.toggle('hidden', t !== name);
+      document.getElementById(`tab-${t}`).classList.toggle('active', t === name);
+    });
+  };
+
+  // Create Event
+  window.createEvent = async function() {
+    const name = document.getElementById('ev-name').value.trim();
+    const statusLabel = document.getElementById('ev-status').value.trim() || 'Delivered';
+    const pendingLabel = document.getElementById('ev-pending').value.trim() || 'Pending';
+    const pin = document.getElementById('ev-pin').value.trim() || '2026';
+    if (!name) return alert('Enter an event name.');
+    const id = 'EV-' + Date.now();
+    await setDoc(doc(db, 'events', id), { name, statusLabel, pendingLabel, pin, createdAt: Date.now() });
+    document.getElementById('ev-name').value = '';
+    localStorage.setItem('rj_active_event', id);
+    selectEvent(id);
+    alert(`Event "${name}" created & activated!`);
+  };
+
+  function renderEventsList() {
+    const el = document.getElementById('events-list');
+    if (!events.length) { el.innerHTML = '<p class="text-xs text-slate-500">No events created yet.</p>'; return; }
+    el.innerHTML = events.map(ev => `
+      <div class="flex items-center justify-between p-2.5 rounded-lg border ${activeEvent?.id === ev.id ? 'border-slate-900 bg-slate-50' : 'border-slate-200'}">
+        <div>
+          <div class="font-bold text-sm">${ev.name}</div>
+          <div class="text-[11px] text-slate-500">Status: <b>${ev.statusLabel}</b> • Pending: ${ev.pendingLabel} • PIN: <b>${ev.pin}</b></div>
+        </div>
+        <button onclick="selectEvent('${ev.id}')" class="px-3 py-1 rounded-lg text-xs font-semibold ${activeEvent?.id === ev.id ? 'bg-emerald-600 text-white' : 'bg-slate-200'}">
+          ${activeEvent?.id === ev.id ? 'Active' : 'Use'}
+        </button>
+      </div>
+    `).join('');
+  }
+
+  // Import Students
+  window.importStudents = async function() {
+    const raw = document.getElementById('paste-box').value.trim();
+    if (!raw) return alert('Paste your student list first.');
+    const lines = raw.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+    const batch = writeBatch(db);
+    let count = 0;
+    const yr = new Date().getFullYear().toString().slice(-2);
+
+    lines.forEach(line => {
+      const parts = line.includes('\t') ? line.split('\t') : line.split(',');
+      if (parts.length < 2) return;
+      const roll = (parts[0] || '').trim().padStart(2, '0');
+      const name = (parts[1] || '').trim();
+      const cls  = (parts[2] || 'GEN').trim().replace(/\s+/g,'').toUpperCase();
+      const gender = ((parts[3] || '').trim().toUpperCase()[0]) === 'F' ? 'F' : 'M';
+      const id = `${yr}-${cls}-${roll}`;
+      batch.set(doc(db, 'students', id), { roll, name, cls, gender });
+      count++;
+    });
+    await batch.commit();
+    document.getElementById('paste-box').value = '';
+    alert(`Saved ${count} students!`);
+  };
+
+  function renderStudentsTable() {
+    const tb = document.getElementById('students-tbody');
+    tb.innerHTML = students.map(s => `
+      <tr>
+        <td class="p-2 font-mono font-bold">${s.id}</td>
+        <td class="p-2">${s.name}</td>
+        <td class="p-2">${s.cls}</td>
+        <td class="p-2">${s.gender}</td>
+        <td class="p-2 text-right">
+          <button onclick="printSingleQR('${s.id}')" class="text-xs bg-slate-100 border px-2 py-1 rounded font-semibold">Print</button>
+        </td>
+      </tr>
+    `).join('');
+  }
+
+  // Max-Density A4 Printing
+  function triggerPrint(items) {
+    const area = document.getElementById('print-area');
+    area.innerHTML = '';
+    items.forEach(item => {
+      const tile = document.createElement('div');
+      tile.className = 'qr-tile';
+      const box = document.createElement('div');
+      const idEl = document.createElement('div');
+      idEl.className = 'qr-id';
+      idEl.textContent = item.id;
+      const nmEl = document.createElement('div');
+      nmEl.className = 'qr-name';
+      nmEl.textContent = item.label || '';
+      tile.appendChild(box);
+      tile.appendChild(idEl);
+      tile.appendChild(nmEl);
+      area.appendChild(tile);
+      new QRCode(box, { text: item.id, width: 120, height: 120, correctLevel: QRCode.CorrectLevel.M });
+    });
+    setTimeout(() => window.print(), 350);
+  }
+
+  window.printAllQRs = () => {
+    if (!students.length) return alert('No students saved yet.');
+    triggerPrint(students.map(s => ({ id: s.id, label: s.name })));
+  };
+  window.printSingleQR = (id) => {
+    const s = students.find(x => x.id === id);
+    if (s) triggerPrint([{ id: s.id, label: s.name }]);
+  };
+
+  // Emergency Guest QRs
+  window.generateSingleGuest = () => {
+    const label = document.getElementById('guest-label').value.trim() || 'Guest';
+    const num = String(Math.floor(100 + Math.random() * 900));
+    const gid = `G-${num}`;
+    const box = document.getElementById('guest-qr-canvas');
+    box.innerHTML = '';
+    new QRCode(box, { text: gid, width: 160, height: 160, correctLevel: QRCode.CorrectLevel.M });
+    document.getElementById('guest-qr-text').textContent = `${gid} • ${label}`;
+    document.getElementById('guest-qr-preview').classList.remove('hidden');
+  };
+  window.printBlankGuests = (n) => {
+    const items = [];
+    for (let i = 1; i <= n; i++) {
+      items.push({ id: `G-${String(Date.now()).slice(-3)}${String(i).padStart(2,'0')}`, label: 'GUEST PASS' });
+    }
+    triggerPrint(items);
+  };
+
+  // Scanner Unlock & Start
+  window.unlockScanner = function() {
+    if (!activeEvent) return alert('Please create an Event first in the Events tab.');
+    const pin = document.getElementById('pin-input').value.trim();
+    if (pin !== String(activeEvent.pin)) return alert('Wrong PIN! Default is 2026.');
+    counterName = document.getElementById('counter-name').value.trim() || 'Counter 1';
+    localStorage.setItem('rj_counter', counterName);
+    document.getElementById('scan-counter-label').textContent = counterName;
+    document.getElementById('pin-gate').classList.add('hidden');
+    document.getElementById('scanner-ui').classList.remove('hidden');
+    startCamera();
+  };
+
+  function startCamera() {
+    if (scannerInstance) return;
+    scannerInstance = new Html5Qrcode('reader');
+    scannerInstance.start(
+      { facingMode: 'environment' },
+      { fps: 12, qrbox: { width: 220, height: 220 } },
+      (decodedText) => handleScan(decodedText.trim()),
+      () => {}
+    ).catch(err => alert('Camera error: Open this link in Chrome/Safari and allow camera access.'));
+  }
+
+  // Handle Scan (Zero-Text Green Dot / Red Duplicate / Blue Guest)
+  async function handleScan(code) {
+    if (isProcessingScan || !activeEvent || !code) return;
+    isProcessingScan = true;
+
+    const existing = scans[code];
+    if (existing) {
+      beepError();
+      showFlash('red', 'ALREADY SCANNED', `${existing.time} • ${existing.counter}`, 1400);
+      return;
+    }
+
+    const isGuest = code.startsWith('G-');
+    const student = students.find(s => s.id === code);
+    const nowTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
+    const record = {
+      status: activeEvent.statusLabel,
+      time: nowTime,
+      counter: counterName,
+      isGuest,
+      label: isGuest ? 'Guest Pass' : (student ? student.name : 'Unlisted ID'),
+      ts: Date.now()
+    };
+
+    // Optimistic UI feedback first (instant!)
+    if (isGuest) {
+      beepGuest();
+      showFlash('blue', '', '', 650);
+    } else {
+      beepSuccess();
+      showFlash('green', '', '', 600);
+    }
+
+    // Save to Firestore (works offline via IndexedDB queue)
+    await setDoc(doc(db, 'events', activeEvent.id, 'scans', code), record);
+
+    // Enable 5-second Undo
+    lastScanUndo = { eventId: activeEvent.id, code };
+    const uBtn = document.getElementById('undo-btn');
+    uBtn.classList.remove('hidden');
+    clearTimeout(undoTimer);
+    undoTimer = setTimeout(() => { uBtn.classList.add('hidden'); lastScanUndo = null; }, 5000);
+  }
+
+  window.undoLastScan = async () => {
+    if (!lastScanUndo) return;
+    await deleteDoc(doc(db, 'events', lastScanUndo.eventId, 'scans', lastScanUndo.code));
+    document.getElementById('undo-btn').classList.add('hidden');
+    lastScanUndo = null;
+  };
+
+  function showFlash(color, title, sub, duration) {
+    const el = document.getElementById('scanner-flash');
+    const dot = document.getElementById('flash-dot');
+    document.getElementById('flash-title').textContent = title;
+    document.getElementById('flash-sub').textContent = sub;
+
+    if (color === 'green') {
+      el.style.background = 'rgba(20, 83, 45, 0.88)';
+      dot.className = 'green-dot';
+    } else if (color === 'blue') {
+      el.style.background = 'rgba(30, 58, 138, 0.88)';
+      dot.className = 'blue-dot';
+    } else {
+      el.style.background = 'rgba(185, 28, 28, 0.96)';
+      dot.className = '';
+    }
+    el.style.display = 'flex';
+    setTimeout(() => {
+      el.style.display = 'none';
+      isProcessingScan = false;
+    }, duration);
+  }
+  window.dismissFlash = () => {
+    document.getElementById('scanner-flash').style.display = 'none';
+    isProcessingScan = false;
+  };
+
+  // Manual Search
+  window.openManualSearch = () => {
+    document.getElementById('manual-box').classList.toggle('hidden');
+    renderManualResults();
+  };
+  window.renderManualResults = () => {
+    const q = document.getElementById('manual-search-input').value.trim().toLowerCase();
+    const res = students.filter(s => !q || s.name.toLowerCase().includes(q) || s.id.toLowerCase().includes(q)).slice(0, 15);
+    document.getElementById('manual-results').innerHTML = res.map(s => {
+      const done = !!scans[s.id];
+      return `<div class="flex justify-between items-center py-2">
+        <div><b>${s.name}</b> <span class="text-xs text-slate-500">(${s.cls} • ${s.id})</span></div>
+        <button onclick="handleManualMark('${s.id}')" class="px-2.5 py-1 rounded text-xs font-bold ${done ? 'bg-red-100 text-red-700' : 'bg-emerald-600 text-white'}">
+          ${done ? 'Scanned' : 'Mark'}
+        </button>
+      </div>`;
+    }).join('');
+  };
+  window.handleManualMark = (id) => handleScan(id);
+
+  // Admin Roster & On-Demand Stats
+  window.toggleMiniStats = () => document.getElementById('mini-stats-box').classList.toggle('hidden');
+  window.toggleAdminStats = () => document.getElementById('admin-stats-panel').classList.toggle('hidden');
+
+  function updateStats() {
+    const total = students.length;
+    const totB = students.filter(s => s.gender === 'M').length;
+    const totG = students.filter(s => s.gender === 'F').length;
+
+    let done = 0, doneB = 0, doneG = 0;
+    students.forEach(s => {
+      if (scans[s.id]) {
+        done++;
+        if (s.gender === 'M') doneB++; else doneG++;
+      }
+    });
+    const guests = Object.values(scans).filter(x => x.isGuest).length;
+    const pend = total - done, pendB = totB - doneB, pendG = totG - doneG;
+
+    document.getElementById('mini-pill').textContent = `${done} / ${total}`;
+    document.getElementById('ms-total').textContent = total;
+    document.getElementById('ms-done').textContent = done;
+    document.getElementById('ms-pend').textContent = pend;
+    document.getElementById('ms-guest').textContent = guests;
+
+    document.getElementById('st-total').textContent = total;
+    document.getElementById('st-total-mf').textContent = `B: ${totB} | G: ${totG}`;
+    document.getElementById('st-done').textContent = done;
+    document.getElementById('st-done-mf').textContent = `B: ${doneB} | G: ${doneG}`;
+    document.getElementById('st-pend').textContent = pend;
+    document.getElementById('st-pend-mf').textContent = `B: ${pendB} | G: ${pendG}`;
+    document.getElementById('st-guest').textContent = guests;
+  }
+
+  function renderRoster() {
+    const q = (document.getElementById('roster-filter')?.value || '').trim().toLowerCase();
+    const tb = document.getElementById('roster-tbody');
+    const pendLabel = activeEvent?.pendingLabel || 'Pending';
+
+    const rows = students
+      .filter(s => !q || s.name.toLowerCase().includes(q) || s.cls.toLowerCase().includes(q) || s.id.toLowerCase().includes(q))
+      .map(s => {
+        const sc = scans[s.id];
+        return `<tr class="${sc ? 'bg-red-100 text-red-900 font-semibold' : ''}">
+          <td class="p-2 font-mono">${s.id}</td>
+          <td class="p-2">${s.name}</td>
+          <td class="p-2">${s.cls}</td>
+          <td class="p-2">${s.gender}</td>
+          <td class="p-2">${sc ? sc.status : pendLabel}</td>
+          <td class="p-2 text-[11px]">${sc ? `${sc.time} • ${sc.counter}` : '—'}</td>
+        </tr>`;
+      });
+
+    // Append Guest scans
+    Object.entries(scans).forEach(([id, sc]) => {
+      if (sc.isGuest && (!q || id.toLowerCase().includes(q) || 'guest'.includes(q))) {
+        rows.push(`<tr class="bg-blue-50 text-blue-900 font-semibold">
+          <td class="p-2 font-mono">${id}</td>
+          <td class="p-2">Guest Pass</td>
+          <td class="p-2">—</td>
+          <td class="p-2">—</td>
+          <td class="p-2">${sc.status}</td>
+          <td class="p-2 text-[11px]">${sc.time} • ${sc.counter}</td>
+        </tr>`);
+      }
+    });
+
+    tb.innerHTML = rows.join('');
+  }
+
+  // Export CSV
+  window.exportCSV = () => {
+    if (!activeEvent) return alert('Select an event first.');
+    const lines = ['ID,Name,Class,Gender,Event,Status,Time,Counter'];
+    students.forEach(s => {
+      const sc = scans[s.id];
+      const st = sc ? sc.status : (activeEvent.pendingLabel || 'Pending');
+      lines.push(`"${s.id}","${s.name}","${s.cls}","${s.gender}","${activeEvent.name}","${st}","${sc?.time||''}","${sc?.counter||''}"`);
+    });
+    Object.entries(scans).forEach(([id, sc]) => {
+      if (sc.isGuest) {
+        lines.push(`"${id}","Guest Pass","","","${activeEvent.name}","${sc.status}","${sc.time}","${sc.counter}"`);
+      }
+    });
+    const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `${activeEvent.name.replace(/\s+/g,'_')}_Report.csv`;
+    a.click();
+  };
+</script>
+</body>
+</html>
