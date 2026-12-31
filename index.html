@@ -59,7 +59,7 @@
     width: 100%; max-width: 960px; margin: 0 auto; padding: 14px; flex: 1;
   }
   .admin-layout {
-    display: grid; grid-template-columns: 200px 1fr; gap: 14px; align-items: start;
+    display: grid; grid-template-columns: 205px 1fr; gap: 14px; align-items: start;
   }
   @media (max-width: 700px) {
     .admin-layout { grid-template-columns: 1fr; }
@@ -169,6 +169,12 @@
     padding: 5px 12px; border-radius: 999px; border: none; cursor: pointer;
   }
 
+  /* Footer */
+  footer {
+    text-align: center; padding: 12px; font-size: 12px; font-weight: 600;
+    color: var(--muted);
+  }
+
   /* Full-Screen Flash */
   #scanner-flash {
     position: fixed; inset: 0; z-index: 9999; display: none;
@@ -186,7 +192,7 @@
   #print-area { display: none; }
   @media print {
     @page { size: A4 portrait; margin: 4mm; }
-    header, .container, #scanner-flash { display: none !important; }
+    header, .container, footer, #scanner-flash { display: none !important; }
     body { background: #fff; }
     #print-area {
       display: grid !important; width: 100%;
@@ -220,7 +226,7 @@
     <nav class="v-nav">
       <button onclick="switchTab('events')" id="tab-events" class="v-btn active">🎯 Create Event</button>
       <button onclick="switchTab('roster')" id="tab-roster" class="v-btn">📊 Live Roster</button>
-      <button onclick="switchTab('students')" id="tab-students" class="v-btn">🖨️ Students & QR</button>
+      <button onclick="switchTab('students')" id="tab-students" class="v-btn">🖨️ Students &amp; QR</button>
       <button onclick="switchTab('guests')" id="tab-guests" class="v-btn">🎫 Guest QRs</button>
       <button onclick="openScannerFromAdmin()" class="v-btn" style="background:#dcfce7; color:#14532d; margin-top:6px;">📷 Open Scanner</button>
     </nav>
@@ -409,6 +415,8 @@
 
 </div>
 
+<footer>Created by RJ</footer>
+
 <!-- FULL-SCREEN FLASH -->
 <div id="scanner-flash" onclick="dismissFlash()">
   <div id="flash-dot"></div>
@@ -419,9 +427,10 @@
 <!-- PRINT AREA -->
 <div id="print-area"></div>
 
-<!-- FIREBASE -->
+<!-- FIREBASE (with Anonymous Auth for permanent safe rules) -->
 <script type="module">
   import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+  import { getAuth, signInAnonymously, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
   import {
     getFirestore, enableIndexedDbPersistence,
     collection, doc, setDoc, onSnapshot, deleteDoc, writeBatch
@@ -437,6 +446,7 @@
   };
 
   const app = initializeApp(firebaseConfig);
+  const auth = getAuth(app);
   const db = getFirestore(app);
   enableIndexedDbPersistence(db).catch(() => {});
 
@@ -451,6 +461,8 @@
   let activeEvent = null;
   let scans = {};
   let unsubScans = null;
+  let unsubStudents = null;
+  let unsubEvents = null;
   let scannerInstance = null;
   let isProcessingScan = false;
   let lastScanUndo = null;
@@ -495,27 +507,37 @@
   renderRoster();
   updateStats();
 
-  // Firestore Live Listeners
-  onSnapshot(collection(db, 'students'), (snap) => {
-    const cloud = snap.docs.map(d => ({ id: d.id, ...d.data() }))
-      .sort((a,b) => (a.cls||'').localeCompare(b.cls||'') || (a.id||'').localeCompare(b.id||''));
-    if (cloud.length) {
+  // Start Firestore listeners only AFTER Anonymous Auth succeeds
+  function startFirestoreListeners() {
+    if (unsubStudents) unsubStudents();
+    if (unsubEvents) unsubEvents();
+
+    unsubStudents = onSnapshot(collection(db, 'students'), (snap) => {
+      const cloud = snap.docs.map(d => ({ id: d.id, ...d.data() }))
+        .sort((a,b) => (a.cls||'').localeCompare(b.cls||'') || (a.id||'').localeCompare(b.id||''));
       students = cloud;
       localStorage.setItem('rj_students', JSON.stringify(students));
-    }
-    renderStudentsTable(); renderRoster(); updateStats();
-  }, () => {});
+      renderStudentsTable(); renderRoster(); updateStats();
+    }, (err) => console.warn('Students sync error:', err.message));
 
-  onSnapshot(collection(db, 'events'), (snap) => {
-    events = snap.docs.map(d => ({ id: d.id, ...d.data() }))
-      .sort((a,b) => (b.createdAt||0) - (a.createdAt||0));
-    localStorage.setItem('rj_events', JSON.stringify(events));
+    unsubEvents = onSnapshot(collection(db, 'events'), (snap) => {
+      events = snap.docs.map(d => ({ id: d.id, ...d.data() }))
+        .sort((a,b) => (b.createdAt||0) - (a.createdAt||0));
+      localStorage.setItem('rj_events', JSON.stringify(events));
 
-    const targetId = urlEventId || localStorage.getItem('rj_active_event');
-    const found = events.find(e => e.id === targetId) || events[0] || null;
-    if (found) selectEvent(found.id);
-    renderEventsList();
-  }, () => {});
+      const targetId = urlEventId || localStorage.getItem('rj_active_event');
+      const found = events.find(e => e.id === targetId) || events[0] || null;
+      if (found) selectEvent(found.id);
+      renderEventsList();
+    }, (err) => console.warn('Events sync error:', err.message));
+  }
+
+  onAuthStateChanged(auth, (user) => {
+    if (user) startFirestoreListeners();
+  });
+  signInAnonymously(auth).catch((err) => {
+    console.error('Anonymous Auth error:', err);
+  });
 
   window.selectEvent = (id) => {
     const ev = events.find(e => e.id === id);
@@ -536,7 +558,6 @@
     renderEventsList();
   };
 
-  // Helper: build teacher-only scanner link
   function getScannerLink(eventId) {
     const base = window.location.origin + window.location.pathname;
     return `${base}?mode=scan&event=${encodeURIComponent(eventId)}`;
@@ -568,7 +589,7 @@
       await setDoc(doc(db, 'events', id), { name, statusLabel, pendingLabel, pin, createdAt: evObj.createdAt });
       showMsg('ev-msg', `✅ Published "${name}"! Copy its Teacher Scanner Link from Saved Events below.`, true);
     } catch (err) {
-      showMsg('ev-msg', `⚠️ Saved locally, but Firebase sync failed: ${err.message}. Check Firestore Rules.`, false);
+      showMsg('ev-msg', `⚠️ Saved locally, but Firebase sync failed: ${err.message}. Check Anonymous Auth & Firestore Rules.`, false);
     }
     renderEventsList();
   };
