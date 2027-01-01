@@ -1,13 +1,13 @@
 // ============================================================
 // RJ QR CODE APP - ADMIN PANEL LOGIC (admin.js)
-// Features: Admin PIN Login, Copy Teacher Link, Events,
-// Clean Date Display, 3-Column Excel Upload + Auto-ID,
-// Delete Entry, A4 Multi-QR Generator, Auto Teacher ID,
-// Allow Anyone Toggle, Cartoon Helper Toggle
+// Complete Version: Custom Confirmation Label (ATTENDED/DELIVERED/SUBMITTED/etc.)
+// + Copy Teacher Link + Clean Date Format + Live Scan Status
+// + 3-Column Excel Upload + Auto-ID + Delete + Auto Teacher ID
 // ============================================================
 
 let cachedStudents = [];
 let cachedUsers = [];
+const CONFIRM_LABEL_KEY = "rj_confirm_label";
 
 // ==========================================
 // 1. PAGE STARTUP & BRANDING
@@ -26,15 +26,53 @@ window.addEventListener("DOMContentLoaded", () => {
     dateInput.value = new Date().toISOString().slice(0, 10);
   }
 
+  // Restore saved custom confirmation label
+  const savedLabel = getConfirmLabel();
+  const labelInput = document.getElementById("confirmLabelInput");
+  if (labelInput) labelInput.value = savedLabel;
+  highlightActivePreset(savedLabel);
+
   updateAllowAnyoneUI();
 });
 
 // ==========================================
-// 2. COPY SINGLE TEACHER SCANNER LINK
+// 2. CUSTOM CONFIRMATION LABEL HELPERS
+// ==========================================
+function getConfirmLabel() {
+  return (localStorage.getItem(CONFIRM_LABEL_KEY) || "SCANNED").toUpperCase().trim();
+}
+
+function pickPresetLabel(label, btn) {
+  const input = document.getElementById("confirmLabelInput");
+  if (input) input.value = label;
+  localStorage.setItem(CONFIRM_LABEL_KEY, label);
+  highlightActivePreset(label);
+  loadStudents();
+}
+
+function saveConfirmLabel() {
+  const input = document.getElementById("confirmLabelInput");
+  const clean = (input ? input.value : "").trim().toUpperCase() || "SCANNED";
+  if (input) input.value = clean;
+  localStorage.setItem(CONFIRM_LABEL_KEY, clean);
+  highlightActivePreset(clean);
+  alert(`Confirmation word saved as: ${clean}`);
+  loadStudents();
+}
+
+function highlightActivePreset(label) {
+  document.querySelectorAll(".preset-pill").forEach(pill => {
+    pill.classList.toggle("active", pill.textContent.trim().toUpperCase() === label);
+  });
+}
+
+// ==========================================
+// 3. COPY SINGLE TEACHER SCANNER LINK
 // ==========================================
 function copyTeacherLink() {
-  // Automatically builds teacher.html link based on wherever admin.html is hosted
-  const teacherUrl = new URL("teacher.html", window.location.href).href;
+  const label = encodeURIComponent(getConfirmLabel());
+  const baseUrl = new URL("teacher.html", window.location.href).href;
+  const teacherUrl = `${baseUrl}?label=${label}`;
   const btn = document.getElementById("copyTeacherLinkBtn");
 
   navigator.clipboard.writeText(teacherUrl).then(() => {
@@ -51,7 +89,7 @@ function copyTeacherLink() {
 }
 
 // ==========================================
-// 3. ADMIN LOGIN
+// 4. ADMIN LOGIN
 // ==========================================
 function loginAdmin() {
   const pin = document.getElementById("adminPinInput").value.trim();
@@ -69,7 +107,7 @@ function loginAdmin() {
 }
 
 // ==========================================
-// 4. TAB SWITCHING & CARTOON HELPER TOGGLE
+// 5. TAB SWITCHING & CARTOON HELPER TOGGLE
 // ==========================================
 function switchTab(tabId, btn) {
   document.querySelectorAll("section.card").forEach(sec => sec.classList.add("hidden"));
@@ -85,7 +123,7 @@ function switchTab(tabId, btn) {
 }
 
 // ==========================================
-// 5. GOOGLE APPS SCRIPT API HELPER
+// 6. GOOGLE APPS SCRIPT API HELPER
 // ==========================================
 async function apiCall(action, data = {}) {
   const url = SCHOOL_CONFIG.scriptUrl;
@@ -103,7 +141,6 @@ async function apiCall(action, data = {}) {
   }
 }
 
-// Helper to display Google Sheet dates neatly (DD-MM-YYYY)
 function formatShortDate(raw) {
   const d = new Date(raw);
   if (isNaN(d.getTime())) return raw;
@@ -114,7 +151,7 @@ function formatShortDate(raw) {
 }
 
 // ==========================================
-// 6. EVENT MANAGEMENT
+// 7. EVENT MANAGEMENT
 // ==========================================
 async function loadEvents() {
   const tbody = document.getElementById("eventsTableBody");
@@ -148,6 +185,15 @@ async function loadEvents() {
       </tr>
     `;
   }).join("");
+
+  const statusSelect = document.getElementById("statusEventSelect");
+  if (statusSelect) {
+    const prev = statusSelect.value;
+    statusSelect.innerHTML = `<option value="">-- Select Event --</option>` +
+      res.events.map(ev => `<option value="${ev.id}">${ev.name} (${formatShortDate(ev.date)})</option>`).join("");
+    if (prev) statusSelect.value = prev;
+    else if (res.events.length) statusSelect.value = res.events[0].id;
+  }
 }
 
 async function addNewEvent() {
@@ -192,34 +238,66 @@ async function exportScansCsv(eventId, eventName) {
 }
 
 // ==========================================
-// 7. PEOPLE MANAGEMENT (3-COLUMN EXCEL + AUTO-ID + DELETE)
+// 8. PEOPLE MANAGEMENT (LIVE CUSTOM STATUS)
 // ==========================================
 async function loadStudents() {
   const tbody = document.getElementById("studentsTableBody");
-  const res = await apiCall("getStudents");
+  const summaryBadge = document.getElementById("scanSummaryBadge");
+  const statusSelect = document.getElementById("statusEventSelect");
+  const selectedEventId = statusSelect ? statusSelect.value : "";
+  const confirmLabel = getConfirmLabel();
 
+  const res = await apiCall("getStudents");
   if (!res.ok) {
-    tbody.innerHTML = `<tr><td colspan="5" style="color:#f87171;">${res.message || "Could not load list."}</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="6" style="color:#f87171;">${res.message || "Could not load list."}</td></tr>`;
     return;
   }
 
   cachedStudents = res.students || [];
   if (!cachedStudents.length) {
-    tbody.innerHTML = `<tr><td colspan="5" style="color:var(--muted);">No entries added yet.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="6" style="color:var(--muted);">No entries added yet.</td></tr>`;
+    if (summaryBadge) summaryBadge.textContent = `${confirmLabel}: 0 / 0`;
     return;
   }
 
-  tbody.innerHTML = cachedStudents.map(s => `
-    <tr>
-      <td><strong>${s.id}</strong></td>
-      <td>${s.name}</td>
-      <td>${s.className}</td>
-      <td>${s.gender}</td>
-      <td>
-        <button class="btn btn-sm btn-danger" onclick="deleteStudent('${s.id}')">Delete</button>
-      </td>
-    </tr>
-  `).join("");
+  const scanMap = {};
+  if (selectedEventId) {
+    const scanRes = await apiCall("getScans", { eventId: selectedEventId });
+    if (scanRes.ok && Array.isArray(scanRes.scans)) {
+      scanRes.scans.forEach(s => {
+        const sid = String(s.studentId).trim();
+        scanMap[sid] = (s.status && s.status !== "OK") ? String(s.status).toUpperCase() : confirmLabel;
+      });
+    }
+  }
+
+  let confirmedCount = 0;
+  tbody.innerHTML = cachedStudents.map(s => {
+    const sid = String(s.id).trim();
+    const isScanned = selectedEventId && Boolean(scanMap[sid]);
+    if (isScanned) confirmedCount++;
+    const statusText = isScanned ? scanMap[sid] : "PENDING";
+    const statusHtml = selectedEventId
+      ? `<span class="badge ${isScanned ? "badge-on" : "badge-off"}">${statusText}</span>`
+      : `<span style="color:var(--muted); font-size:0.8rem;">Select event</span>`;
+
+    return `
+      <tr>
+        <td><strong>${s.id}</strong></td>
+        <td>${s.name}</td>
+        <td>${s.className}</td>
+        <td>${s.gender}</td>
+        <td>${statusHtml}</td>
+        <td>
+          <button class="btn btn-sm btn-danger" onclick="deleteStudent('${s.id}')">Delete</button>
+        </td>
+      </tr>
+    `;
+  }).join("");
+
+  if (summaryBadge) {
+    summaryBadge.textContent = `${confirmLabel}: ${confirmedCount} / ${cachedStudents.length}`;
+  }
 }
 
 async function deleteStudent(id) {
@@ -279,13 +357,7 @@ async function saveStudents() {
     const id = "RJ-" + String(autoCounter).padStart(3, "0");
     autoCounter++;
 
-    return {
-      id,
-      name,
-      className: classOrDesignation,
-      section: "",
-      gender
-    };
+    return { id, name, className: classOrDesignation, section: "", gender };
   }).filter(s => s !== null);
 
   if (!students.length) return alert("No valid rows found.");
@@ -301,7 +373,7 @@ async function saveStudents() {
 }
 
 // ==========================================
-// 8. A4 MULTI-QR SHEET GENERATOR
+// 9. A4 MULTI-QR SHEET GENERATOR
 // ==========================================
 function generateQRSheet() {
   const container = document.getElementById("qrSheetContainer");
@@ -329,7 +401,7 @@ function generateQRSheet() {
 }
 
 // ==========================================
-// 9. TEACHER LOGINS (AUTO-ID + ALLOW ANYONE TOGGLE)
+// 10. TEACHER LOGINS (AUTO-ID + ALLOW ANYONE TOGGLE)
 // ==========================================
 function updateAllowAnyoneUI() {
   const btn = document.getElementById("allowAnyoneBtn");

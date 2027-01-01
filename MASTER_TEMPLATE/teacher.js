@@ -1,18 +1,34 @@
 // ============================================================
 // RJ QR CODE APP - TEACHER SCANNER LOGIC (teacher.js)
-// Features: Instant green-dot UI, local duplicate check,
-// background/offline sync queue, last 5 scans
+// Features: Custom Confirmation Label (?label=ATTENDED/DELIVERED/SUBMITTED),
+// Strict QR validation against Students sheet, Instant green-dot UI,
+// duplicate check, live SYNCED/QUEUED status, offline queue, last 5 scans
 // ============================================================
 
 let currentTeacher = null;
 let selectedEventId = "";
 let html5QrCode = null;
-let lastScanLock = {};      // Short cooldown to stop double-read of same frame
-let scannedSet = new Set(); // Local instant duplicate check: "eventId|studentId"
+let lastScanLock = {};
+let scannedSet = new Set();
+let validStudentMap = {};
 let lastFiveScans = [];
 
 const QUEUE_KEY = "rj_qr_pending_queue";
 const SCANNED_KEY = "rj_qr_scanned_set";
+const VALID_STUDENTS_KEY = "rj_qr_valid_students";
+const CONFIRM_LABEL_KEY = "rj_confirm_label";
+
+// Reads ?label=ATTENDED from the shared link, or falls back to saved/default
+function getActiveConfirmLabel() {
+  const params = new URLSearchParams(window.location.search);
+  const fromUrl = params.get("label");
+  if (fromUrl && fromUrl.trim()) {
+    const clean = fromUrl.trim().toUpperCase();
+    localStorage.setItem(CONFIRM_LABEL_KEY, clean);
+    return clean;
+  }
+  return (localStorage.getItem(CONFIRM_LABEL_KEY) || "SCANNED").toUpperCase();
+}
 
 window.addEventListener("DOMContentLoaded", () => {
   if (typeof SCHOOL_CONFIG !== "undefined") {
@@ -23,16 +39,21 @@ window.addEventListener("DOMContentLoaded", () => {
     document.getElementById("providerText").textContent = SCHOOL_CONFIG.providerName;
   }
 
-  // Restore local duplicate memory and pending queue count
   try {
-    const saved = JSON.parse(localStorage.getItem(SCANNED_KEY) || "[]");
-    scannedSet = new Set(saved);
+    scannedSet = new Set(JSON.parse(localStorage.getItem(SCANNED_KEY) || "[]"));
   } catch (e) {
     scannedSet = new Set();
   }
-  updatePendingBadge();
+  try {
+    validStudentMap = JSON.parse(localStorage.getItem(VALID_STUDENTS_KEY) || "{}");
+  } catch (e) {
+    validStudentMap = {};
+  }
 
-  // Auto-sync whenever internet comes back
+  // Initialize active confirmation label from link
+  getActiveConfirmLabel();
+
+  updatePendingBadge();
   window.addEventListener("online", () => syncPendingQueue());
 });
 
@@ -63,12 +84,33 @@ async function loginTeacher() {
       document.getElementById("teacherBadge").textContent = `Logged in: ${currentTeacher.name} (${currentTeacher.id})`;
       document.getElementById("teacherLoginBox").classList.add("hidden");
       document.getElementById("scannerBox").classList.remove("hidden");
+      await loadValidStudents();
       loadActiveEvents();
     } else {
       msg.textContent = res.message || "Invalid Teacher ID or Password.";
     }
   } catch (err) {
     msg.textContent = "Cannot connect. Check internet and config.js URL.";
+  }
+}
+
+async function loadValidStudents() {
+  try {
+    const res = await apiCall("getStudents");
+    if (res.ok && Array.isArray(res.students)) {
+      validStudentMap = {};
+      res.students.forEach(s => {
+        if (s.id) {
+          validStudentMap[String(s.id).trim()] = {
+            name: s.name || "",
+            className: s.className || ""
+          };
+        }
+      });
+      localStorage.setItem(VALID_STUDENTS_KEY, JSON.stringify(validStudentMap));
+    }
+  } catch (err) {
+    // Keeps cached validStudentMap if offline
   }
 }
 
@@ -105,18 +147,19 @@ function onEventChange() {
     stopScanner();
     return;
   }
+  loadValidStudents();
   startScanner();
 }
 
 function startScanner() {
-  if (html5QrCode) return; // Already running
+  if (html5QrCode) return;
   html5QrCode = new Html5Qrcode("reader");
   html5QrCode.start(
     { facingMode: "environment" },
     { fps: 10, qrbox: { width: 230, height: 230 } },
     decodedText => processScan(decodedText.trim()),
-    () => {} // Ignore frame read errors
-  ).catch(err => {
+    () => {}
+  ).catch(() => {
     showFeedback("err", "Camera permission denied or unavailable.");
     html5QrCode = null;
   });
@@ -148,35 +191,47 @@ function processScan(studentId) {
   }
   if (!studentId) return;
 
-  // Prevent rapid re-reading the same QR frame within 2 seconds
   const now = Date.now();
   if (lastScanLock[studentId] && now - lastScanLock[studentId] < 2000) return;
   lastScanLock[studentId] = now;
 
-  const key = `${selectedEventId}|${studentId}`;
   const timeStr = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+  const confirmLabel = getActiveConfirmLabel();
+
+  // Reject random QR codes not in the Students sheet
+  const studentInfo = validStudentMap[studentId];
+  if (Object.keys(validStudentMap).length > 0 && !studentInfo) {
+    playBeep(220, 0.2);
+    showFeedback("err", `INVALID QR: ${studentId}`);
+    addToLastFive(timeStr, studentId, "INVALID");
+    return;
+  }
+
+  const key = `${selectedEventId}|${studentId}`;
+  const displayName = studentInfo && studentInfo.name ? `${studentId} - ${studentInfo.name}` : studentId;
 
   // Instant local duplicate check
   if (scannedSet.has(key)) {
     playBeep(300, 0.12);
-    showFeedback("dup", `ALREADY SCANNED: ${studentId}`);
+    showFeedback("dup", `ALREADY ${confirmLabel}: ${displayName}`);
     addToLastFive(timeStr, studentId, "DUPLICATE");
     return;
   }
 
-  // Instant green-dot UI response (zero waiting for server)
+  // Instant green-dot UI response with custom confirmation label
   scannedSet.add(key);
   localStorage.setItem(SCANNED_KEY, JSON.stringify(Array.from(scannedSet)));
   playBeep(880, 0.08);
-  showFeedback("ok", `SCANNED: ${studentId}`);
-  addToLastFive(timeStr, studentId, "QUEUED");
+  showFeedback("ok", `${confirmLabel}: ${displayName}`);
+  addToLastFive(timeStr, studentId, navigator.onLine ? "SYNCING..." : "QUEUED");
 
-  // Push to offline-safe queue and sync in background
+  // Push to queue and sync with custom label saved as Status in Google Sheet
   enqueueScan({
     eventId: selectedEventId,
     studentId,
     teacherId: currentTeacher ? currentTeacher.id : "Unknown",
-    timestamp: new Date().toISOString()
+    timestamp: new Date().toISOString(),
+    status: confirmLabel
   });
 }
 
@@ -208,11 +263,15 @@ async function syncPendingQueue() {
   for (const item of queue) {
     try {
       const res = await apiCall("addScan", item);
-      if (!res.ok) {
+      if (res.ok) {
+        updateLastFiveStatus(item.studentId, item.status || "SYNCED");
+      } else {
         remaining.push(item);
+        updateLastFiveStatus(item.studentId, "QUEUED");
       }
     } catch (err) {
       remaining.push(item);
+      updateLastFiveStatus(item.studentId, "QUEUED");
     }
   }
 
@@ -241,15 +300,29 @@ function showFeedback(type, message) {
 function addToLastFive(time, studentId, status) {
   lastFiveScans.unshift({ time, studentId, status });
   if (lastFiveScans.length > 5) lastFiveScans.pop();
+  renderLastFive();
+}
 
+function updateLastFiveStatus(studentId, newStatus) {
+  const entry = lastFiveScans.find(s => s.studentId === studentId && (s.status === "SYNCING..." || s.status === "QUEUED"));
+  if (entry) {
+    entry.status = newStatus;
+    renderLastFive();
+  }
+}
+
+function renderLastFive() {
   const tbody = document.getElementById("lastFiveBody");
-  tbody.innerHTML = lastFiveScans.map(s => `
-    <tr>
-      <td>${s.time}</td>
-      <td><strong>${s.studentId}</strong></td>
-      <td><span class="badge ${s.status === "DUPLICATE" ? "badge-off" : "badge-on"}">${s.status}</span></td>
-    </tr>
-  `).join("");
+  tbody.innerHTML = lastFiveScans.map(s => {
+    const isBad = s.status === "DUPLICATE" || s.status === "INVALID" || s.status === "QUEUED";
+    return `
+      <tr>
+        <td>${s.time}</td>
+        <td><strong>${s.studentId}</strong></td>
+        <td><span class="badge ${isBad ? "badge-off" : "badge-on"}">${s.status}</span></td>
+      </tr>
+    `;
+  }).join("");
 }
 
 function playBeep(freq, duration) {
