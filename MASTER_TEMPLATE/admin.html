@@ -1,7 +1,6 @@
 <!-- ==========================================
      ADMIN PANEL PAGE (admin.html)
-     3-Column Excel + Auto-ID + Delete + Auto Teacher ID
-     + Allow Anyone Toggle + addNewEvent Fix
+     Includes: Always-visible Copy Teacher Link Button
      ========================================== -->
 <!DOCTYPE html>
 <html lang="en">
@@ -124,12 +123,18 @@
     <!-- Main Admin Dashboard -->
     <div id="adminDashboard" class="hidden">
 
-      <!-- Navigation Tabs -->
+      <!-- Navigation Tabs + Always-Visible Copy Teacher Link Button -->
       <div class="tabs no-print">
         <button class="tab-btn active" onclick="switchTab('eventsTab', this)">1. Event Management</button>
         <button class="tab-btn" onclick="switchTab('studentsTab', this)">2. People & QR Sheets</button>
         <button class="tab-btn" onclick="switchTab('usersTab', this)">3. Teacher Logins</button>
-        <a href="index.html" class="tab-btn" style="text-decoration:none; margin-left:auto;">Home</a>
+
+        <div style="margin-left:auto; display:flex; gap:8px; flex-wrap:wrap;">
+          <button id="copyTeacherLinkBtn" class="btn btn-sm btn-warning" onclick="copyTeacherLink()">
+            Copy Teacher Link
+          </button>
+          <a href="index.html" class="tab-btn" style="text-decoration:none;">Home</a>
+        </div>
       </div>
 
       <!-- TAB 1: EVENT MANAGEMENT -->

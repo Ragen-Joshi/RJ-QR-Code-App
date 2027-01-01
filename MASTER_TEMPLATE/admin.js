@@ -1,12 +1,11 @@
 // ============================================================
 // RJ QR CODE APP - ADMIN PANEL LOGIC (admin.js)
-// Features: Admin PIN Login, Events (addNewEvent fix),
-// 3-Column Excel Upload + Auto-ID (RJ-001...), Delete Entry,
-// A4 Multi-QR Generator, Auto Teacher ID (T-01...),
-// Allow Anyone (No Allocation) Toggle, Cartoon Helper Toggle
+// Features: Admin PIN Login, Copy Teacher Link, Events,
+// Clean Date Display, 3-Column Excel Upload + Auto-ID,
+// Delete Entry, A4 Multi-QR Generator, Auto Teacher ID,
+// Allow Anyone Toggle, Cartoon Helper Toggle
 // ============================================================
 
-// Cached lists loaded from Google Sheets
 let cachedStudents = [];
 let cachedUsers = [];
 
@@ -22,18 +21,37 @@ window.addEventListener("DOMContentLoaded", () => {
     document.getElementById("providerText").textContent = SCHOOL_CONFIG.providerName;
   }
 
-  // Set today's date as default in Event Date picker
   const dateInput = document.getElementById("eventDateInput");
   if (dateInput) {
     dateInput.value = new Date().toISOString().slice(0, 10);
   }
 
-  // Restore "Allow Anyone (No Allocation)" button state
   updateAllowAnyoneUI();
 });
 
 // ==========================================
-// 2. ADMIN LOGIN
+// 2. COPY SINGLE TEACHER SCANNER LINK
+// ==========================================
+function copyTeacherLink() {
+  // Automatically builds teacher.html link based on wherever admin.html is hosted
+  const teacherUrl = new URL("teacher.html", window.location.href).href;
+  const btn = document.getElementById("copyTeacherLinkBtn");
+
+  navigator.clipboard.writeText(teacherUrl).then(() => {
+    const oldText = btn.textContent;
+    btn.textContent = "Copied!";
+    btn.className = "btn btn-sm btn-success";
+    setTimeout(() => {
+      btn.textContent = oldText;
+      btn.className = "btn btn-sm btn-warning";
+    }, 1800);
+  }).catch(() => {
+    prompt("Copy this Teacher Scanner link:", teacherUrl);
+  });
+}
+
+// ==========================================
+// 3. ADMIN LOGIN
 // ==========================================
 function loginAdmin() {
   const pin = document.getElementById("adminPinInput").value.trim();
@@ -51,7 +69,7 @@ function loginAdmin() {
 }
 
 // ==========================================
-// 3. TAB SWITCHING & CARTOON HELPER TOGGLE
+// 4. TAB SWITCHING & CARTOON HELPER TOGGLE
 // ==========================================
 function switchTab(tabId, btn) {
   document.querySelectorAll("section.card").forEach(sec => sec.classList.add("hidden"));
@@ -60,7 +78,6 @@ function switchTab(tabId, btn) {
   document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
   btn.classList.add("active");
 
-  // Show the right-side cartoon speech bubble only on the People/Students tab
   const helper = document.getElementById("excelHelperWidget");
   if (helper) {
     helper.classList.toggle("hidden", tabId !== "studentsTab");
@@ -68,7 +85,7 @@ function switchTab(tabId, btn) {
 }
 
 // ==========================================
-// 4. GOOGLE APPS SCRIPT API HELPER
+// 5. GOOGLE APPS SCRIPT API HELPER
 // ==========================================
 async function apiCall(action, data = {}) {
   const url = SCHOOL_CONFIG.scriptUrl;
@@ -86,8 +103,18 @@ async function apiCall(action, data = {}) {
   }
 }
 
+// Helper to display Google Sheet dates neatly (DD-MM-YYYY)
+function formatShortDate(raw) {
+  const d = new Date(raw);
+  if (isNaN(d.getTime())) return raw;
+  const dd = String(d.getDate()).padStart(2, "0");
+  const mm = String(d.getMonth() + 1).padStart(2, "0");
+  const yyyy = d.getFullYear();
+  return `${dd}-${mm}-${yyyy}`;
+}
+
 // ==========================================
-// 5. EVENT MANAGEMENT (LOAD / CREATE / TOGGLE / DELETE / EXPORT)
+// 6. EVENT MANAGEMENT
 // ==========================================
 async function loadEvents() {
   const tbody = document.getElementById("eventsTableBody");
@@ -107,7 +134,7 @@ async function loadEvents() {
     return `
       <tr>
         <td>${ev.name}</td>
-        <td>${ev.date}</td>
+        <td>${formatShortDate(ev.date)}</td>
         <td><span class="badge ${isOn ? "badge-on" : "badge-off"}">${ev.status}</span></td>
         <td style="display:flex; gap:6px; flex-wrap:wrap;">
           <button class="btn btn-sm ${isOn ? "btn-warning" : "btn-success"}" onclick="toggleEvent('${ev.id}', '${isOn ? "OFF" : "ON"}')">
@@ -123,7 +150,6 @@ async function loadEvents() {
   }).join("");
 }
 
-// Renamed from createEvent() to avoid conflict with built-in document.createEvent()
 async function addNewEvent() {
   const name = document.getElementById("eventNameInput").value.trim();
   const date = document.getElementById("eventDateInput").value;
@@ -166,8 +192,7 @@ async function exportScansCsv(eventId, eventName) {
 }
 
 // ==========================================
-// 6. PEOPLE MANAGEMENT (3-COLUMN EXCEL + AUTO-ID + DELETE)
-// Columns: Name, Class/Designation, Gender
+// 7. PEOPLE MANAGEMENT (3-COLUMN EXCEL + AUTO-ID + DELETE)
 // ==========================================
 async function loadStudents() {
   const tbody = document.getElementById("studentsTableBody");
@@ -197,7 +222,6 @@ async function loadStudents() {
   `).join("");
 }
 
-// Deletes a single person/student from the Google Sheet
 async function deleteStudent(id) {
   if (!confirm(`Delete ${id} from the list?`)) return;
   const res = await apiCall("deleteStudent", { id });
@@ -208,7 +232,6 @@ async function deleteStudent(id) {
   }
 }
 
-// Auto-converts uploaded Excel (.xlsx / .xls) or CSV into textarea rows
 function loadStudentFile(event) {
   const file = event.target.files[0];
   if (!file) return;
@@ -239,14 +262,10 @@ async function saveStudents() {
   if (!raw) return alert("Upload an Excel file or paste lines first.");
 
   const lines = raw.split(/\r?\n/).filter(l => l.trim() !== "");
-
-  // Start ID numbering after whatever is already saved in the sheet
   let autoCounter = cachedStudents.length + 1;
 
   const students = lines.map(line => {
     const parts = line.split(",").map(p => p.trim());
-
-    // Skip header row if someone left it in Excel
     const firstCol = (parts[0] || "").toLowerCase();
     if (firstCol === "name" || firstCol === "student name" || firstCol === "full name") {
       return null;
@@ -255,10 +274,8 @@ async function saveStudents() {
     const name = parts[0] || "";
     const classOrDesignation = parts[1] || "";
     const gender = parts[2] || "";
-
     if (!name) return null;
 
-    // Auto-generate unique ID (RJ-001, RJ-002, ...)
     const id = "RJ-" + String(autoCounter).padStart(3, "0");
     autoCounter++;
 
@@ -284,7 +301,7 @@ async function saveStudents() {
 }
 
 // ==========================================
-// 7. A4 MULTI-QR SHEET GENERATOR
+// 8. A4 MULTI-QR SHEET GENERATOR
 // ==========================================
 function generateQRSheet() {
   const container = document.getElementById("qrSheetContainer");
@@ -312,7 +329,7 @@ function generateQRSheet() {
 }
 
 // ==========================================
-// 8. TEACHER LOGINS (AUTO-ID + ALLOW ANYONE TOGGLE)
+// 9. TEACHER LOGINS (AUTO-ID + ALLOW ANYONE TOGGLE)
 // ==========================================
 function updateAllowAnyoneUI() {
   const btn = document.getElementById("allowAnyoneBtn");
@@ -355,7 +372,6 @@ async function loadUsers() {
   `).join("");
 }
 
-// Auto-generates Teacher ID (T-01, T-02, ...)
 async function createTeacher() {
   const name = document.getElementById("teacherNameInput").value.trim();
   const password = document.getElementById("teacherPassInput").value.trim();
