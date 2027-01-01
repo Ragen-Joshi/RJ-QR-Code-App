@@ -1,0 +1,71 @@
+<!-- ==========================================
+     HOME PAGE (index.html)
+     ========================================== -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RJ Digital Creation - QR System</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <!-- Main Container -->
+  <div class="container narrow">
+
+    <!-- Top Header Section (Moving Light Border + Logo + Title) -->
+    <header class="app-header">
+      <!-- Top Header Logo -->
+      <img
+        id="schoolLogo"
+        class="school-logo"
+        src="assets/rj-logo.png"
+        alt="RJ Logo"
+        style="position: relative; z-index: 2; background: transparent; padding: 0; display: block;"
+      />
+      <!-- Top Header Title Text -->
+      <div style="position: relative; z-index: 2;">
+        <h1 id="schoolTitle">RJ Digital Creation</h1>
+        <p>Attendance & Event Scanner</p>
+      </div>
+    </header>
+
+    <!-- Role Selection Cards (Admin / Teacher) -->
+    <main class="grid-2">
+      <!-- Admin Panel Card -->
+      <a href="admin.html" class="role-card">
+        <div class="role-icon">🛠️</div>
+        <h2>Admin Panel</h2>
+        <p>Events, Students, QR Sheets & Teacher Logins</p>
+      </a>
+
+      <!-- Teacher Scanner Card -->
+      <a href="teacher.html" class="role-card">
+        <div class="role-icon">📷</div>
+        <h2>Teacher Scanner</h2>
+        <p>Fast QR Scan & Last 5 Scans</p>
+      </a>
+    </main>
+  </div>
+
+  <!-- Bottom Footer Section (Branding Badge) -->
+  <footer class="app-footer">
+    <img id="rjLogo" class="rj-logo" src="assets/rj-logo.png" alt="RJ Logo" />
+    <span id="providerText">Powered by RJ Digital</span>
+  </footer>
+
+  <!-- Config File -->
+  <script src="config.js"></script>
+
+  <!-- Page Startup Script (Applies values from config.js) -->
+  <script>
+    if (typeof SCHOOL_CONFIG !== "undefined") {
+      document.title = SCHOOL_CONFIG.schoolName + " - QR System";
+      document.getElementById("schoolTitle").textContent = SCHOOL_CONFIG.schoolName;
+      document.getElementById("schoolLogo").src = SCHOOL_CONFIG.schoolLogo;
+      document.getElementById("rjLogo").src = SCHOOL_CONFIG.providerLogo;
+      document.getElementById("providerText").textContent = SCHOOL_CONFIG.providerName;
+    }
+  </script>
+</body>
+</html>

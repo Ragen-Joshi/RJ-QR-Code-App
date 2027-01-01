@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Teacher Scanner - QR System</title>
+  <link rel="stylesheet" href="style.css" />
+  <!-- Lightweight QR Camera Scanner library -->
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+</head>
+<body>
+  <div class="container narrow">
+    <header class="app-header">
+      <img id="schoolLogo" class="school-logo" src="assets/school-logo.png" alt="School Logo" onerror="this.style.display='none'" />
+      <div>
+        <h1 id="schoolTitle">Teacher Scanner</h1>
+        <p id="teacherBadge">Log in to start scanning</p>
+      </div>
+    </header>
+
+    <!-- Teacher Login -->
+    <div id="teacherLoginBox" class="card">
+      <h2>Teacher Login</h2>
+      <label for="tIdInput">Teacher ID</label>
+      <input type="text" id="tIdInput" placeholder="e.g. T01" />
+
+      <label for="tPassInput">Password / PIN</label>
+      <input type="password" id="tPassInput" placeholder="Enter your PIN" />
+
+      <button class="btn btn-full" onclick="loginTeacher()">Start Scanning</button>
+      <a href="index.html" class="btn btn-secondary btn-full">← Back to Home</a>
+      <p id="tLoginMsg" style="color: #f87171; margin-top: 10px; font-size: 0.9rem;"></p>
+    </div>
+
+    <!-- Scanner View -->
+    <div id="scannerBox" class="hidden">
+      <div class="card">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+          <span id="syncStatus" class="badge badge-on">Pending Sync: 0</span>
+          <button class="btn btn-sm btn-secondary" onclick="syncPendingQueue()">Sync Now</button>
+          <button class="btn btn-sm btn-danger" onclick="logoutTeacher()">Logout</button>
+        </div>
+
+        <label for="activeEventSelect">Select Active Event (Required)</label>
+        <select id="activeEventSelect" onchange="onEventChange()">
+          <option value="">-- Loading active events --</option>
+        </select>
+
+        <!-- Camera container -->
+        <div id="reader" style="margin-top: 14px; border-radius: 12px; overflow: hidden;"></div>
+
+        <!-- Instant Green-Dot / Duplicate Feedback -->
+        <div id="scanFeedback" class="scan-status">
+          <span id="feedbackDot" class="green-dot hidden"></span>
+          <span id="feedbackText"></span>
+        </div>
+
+        <!-- Manual fallback input -->
+        <div style="display:flex; gap:8px; margin-top:14px;">
+          <input type="text" id="manualIdInput" placeholder="Or type Student ID manually" />
+          <button class="btn" onclick="handleManualScan()">Mark</button>
+        </div>
+      </div>
+
+      <!-- Last 5 Scans -->
+      <div class="card">
+        <h3>Last 5 Scans</h3>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Time</th>
+                <th>Student ID</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody id="lastFiveBody">
+              <tr><td colspan="3" style="color: var(--muted);">No scans yet.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <footer class="app-footer">
+    <img id="rjLogo" class="rj-logo" src="assets/rj-logo.png" alt="RJ Logo" onerror="this.style.display='none'" />
+    <span id="providerText">Powered by RJ Digital</span>
+  </footer>
+
+  <script src="config.js"></script>
+  <script src="teacher.js"></script>
+</body>
+</html>

@@ -1,0 +1,381 @@
+// ============================================================
+// RJ QR CODE APP - ADMIN PANEL LOGIC (admin.js)
+// Features: Admin PIN Login, Events (addNewEvent fix),
+// 3-Column Excel Upload + Auto-ID (RJ-001...), Delete Entry,
+// A4 Multi-QR Generator, Auto Teacher ID (T-01...),
+// Allow Anyone (No Allocation) Toggle, Cartoon Helper Toggle
+// ============================================================
+
+// Cached lists loaded from Google Sheets
+let cachedStudents = [];
+let cachedUsers = [];
+
+// ==========================================
+// 1. PAGE STARTUP & BRANDING
+// ==========================================
+window.addEventListener("DOMContentLoaded", () => {
+  if (typeof SCHOOL_CONFIG !== "undefined") {
+    document.title = SCHOOL_CONFIG.schoolName + " - Admin Panel";
+    document.getElementById("schoolTitle").textContent = SCHOOL_CONFIG.schoolName;
+    document.getElementById("schoolLogo").src = SCHOOL_CONFIG.schoolLogo;
+    document.getElementById("rjLogo").src = SCHOOL_CONFIG.providerLogo;
+    document.getElementById("providerText").textContent = SCHOOL_CONFIG.providerName;
+  }
+
+  // Set today's date as default in Event Date picker
+  const dateInput = document.getElementById("eventDateInput");
+  if (dateInput) {
+    dateInput.value = new Date().toISOString().slice(0, 10);
+  }
+
+  // Restore "Allow Anyone (No Allocation)" button state
+  updateAllowAnyoneUI();
+});
+
+// ==========================================
+// 2. ADMIN LOGIN
+// ==========================================
+function loginAdmin() {
+  const pin = document.getElementById("adminPinInput").value.trim();
+  const msg = document.getElementById("loginMsg");
+
+  if (pin === String(SCHOOL_CONFIG.adminPin)) {
+    document.getElementById("loginBox").classList.add("hidden");
+    document.getElementById("adminDashboard").classList.remove("hidden");
+    loadEvents();
+    loadStudents();
+    loadUsers();
+  } else {
+    msg.textContent = "Incorrect Admin PIN.";
+  }
+}
+
+// ==========================================
+// 3. TAB SWITCHING & CARTOON HELPER TOGGLE
+// ==========================================
+function switchTab(tabId, btn) {
+  document.querySelectorAll("section.card").forEach(sec => sec.classList.add("hidden"));
+  document.getElementById(tabId).classList.remove("hidden");
+
+  document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
+  btn.classList.add("active");
+
+  // Show the right-side cartoon speech bubble only on the People/Students tab
+  const helper = document.getElementById("excelHelperWidget");
+  if (helper) {
+    helper.classList.toggle("hidden", tabId !== "studentsTab");
+  }
+}
+
+// ==========================================
+// 4. GOOGLE APPS SCRIPT API HELPER
+// ==========================================
+async function apiCall(action, data = {}) {
+  const url = SCHOOL_CONFIG.scriptUrl;
+  if (!url || url.includes("PASTE_GOOGLE_SCRIPT")) {
+    return { ok: false, message: "Google Script URL not set in config.js yet." };
+  }
+  try {
+    const res = await fetch(url, {
+      method: "POST",
+      body: JSON.stringify({ action, data })
+    });
+    return await res.json();
+  } catch (err) {
+    return { ok: false, message: "Network/Script error: " + err.message };
+  }
+}
+
+// ==========================================
+// 5. EVENT MANAGEMENT (LOAD / CREATE / TOGGLE / DELETE / EXPORT)
+// ==========================================
+async function loadEvents() {
+  const tbody = document.getElementById("eventsTableBody");
+  const res = await apiCall("getEvents");
+
+  if (!res.ok) {
+    tbody.innerHTML = `<tr><td colspan="4" style="color:#f87171;">${res.message || "Could not load events."}</td></tr>`;
+    return;
+  }
+  if (!res.events.length) {
+    tbody.innerHTML = `<tr><td colspan="4" style="color:var(--muted);">No events created yet.</td></tr>`;
+    return;
+  }
+
+  tbody.innerHTML = res.events.map(ev => {
+    const isOn = ev.status === "ON";
+    return `
+      <tr>
+        <td>${ev.name}</td>
+        <td>${ev.date}</td>
+        <td><span class="badge ${isOn ? "badge-on" : "badge-off"}">${ev.status}</span></td>
+        <td style="display:flex; gap:6px; flex-wrap:wrap;">
+          <button class="btn btn-sm ${isOn ? "btn-warning" : "btn-success"}" onclick="toggleEvent('${ev.id}', '${isOn ? "OFF" : "ON"}')">
+            Turn ${isOn ? "OFF" : "ON"}
+          </button>
+          <button class="btn btn-sm btn-secondary" onclick="exportScansCsv('${ev.id}', '${ev.name.replace(/'/g, "")}')">
+            Export CSV
+          </button>
+          <button class="btn btn-sm btn-danger" onclick="deleteEvent('${ev.id}')">Delete</button>
+        </td>
+      </tr>
+    `;
+  }).join("");
+}
+
+// Renamed from createEvent() to avoid conflict with built-in document.createEvent()
+async function addNewEvent() {
+  const name = document.getElementById("eventNameInput").value.trim();
+  const date = document.getElementById("eventDateInput").value;
+  if (!name) return alert("Enter an event name.");
+
+  const res = await apiCall("addEvent", { name, date });
+  if (res.ok) {
+    document.getElementById("eventNameInput").value = "";
+    loadEvents();
+  } else {
+    alert(res.message || "Could not create event.");
+  }
+}
+
+async function toggleEvent(id, newStatus) {
+  await apiCall("toggleEvent", { id, status: newStatus });
+  loadEvents();
+}
+
+async function deleteEvent(id) {
+  if (!confirm("Delete this event?")) return;
+  await apiCall("deleteEvent", { id });
+  loadEvents();
+}
+
+async function exportScansCsv(eventId, eventName) {
+  const res = await apiCall("getScans", { eventId });
+  if (!res.ok) return alert(res.message || "Failed to fetch scans.");
+
+  let csv = "Timestamp,EventID,StudentID,TeacherID,Status\n";
+  res.scans.forEach(s => {
+    csv += `"${s.timestamp}","${s.eventId}","${s.studentId}","${s.teacherId}","${s.status}"\n`;
+  });
+
+  const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(blob);
+  link.download = `${eventName.replace(/\s+/g, "_")}_Scans.csv`;
+  link.click();
+}
+
+// ==========================================
+// 6. PEOPLE MANAGEMENT (3-COLUMN EXCEL + AUTO-ID + DELETE)
+// Columns: Name, Class/Designation, Gender
+// ==========================================
+async function loadStudents() {
+  const tbody = document.getElementById("studentsTableBody");
+  const res = await apiCall("getStudents");
+
+  if (!res.ok) {
+    tbody.innerHTML = `<tr><td colspan="5" style="color:#f87171;">${res.message || "Could not load list."}</td></tr>`;
+    return;
+  }
+
+  cachedStudents = res.students || [];
+  if (!cachedStudents.length) {
+    tbody.innerHTML = `<tr><td colspan="5" style="color:var(--muted);">No entries added yet.</td></tr>`;
+    return;
+  }
+
+  tbody.innerHTML = cachedStudents.map(s => `
+    <tr>
+      <td><strong>${s.id}</strong></td>
+      <td>${s.name}</td>
+      <td>${s.className}</td>
+      <td>${s.gender}</td>
+      <td>
+        <button class="btn btn-sm btn-danger" onclick="deleteStudent('${s.id}')">Delete</button>
+      </td>
+    </tr>
+  `).join("");
+}
+
+// Deletes a single person/student from the Google Sheet
+async function deleteStudent(id) {
+  if (!confirm(`Delete ${id} from the list?`)) return;
+  const res = await apiCall("deleteStudent", { id });
+  if (res.ok) {
+    loadStudents();
+  } else {
+    alert(res.message || "Could not delete entry.");
+  }
+}
+
+// Auto-converts uploaded Excel (.xlsx / .xls) or CSV into textarea rows
+function loadStudentFile(event) {
+  const file = event.target.files[0];
+  if (!file) return;
+
+  const fileName = file.name.toLowerCase();
+  const textarea = document.getElementById("studentCsvText");
+
+  if (fileName.endsWith(".xlsx") || fileName.endsWith(".xls")) {
+    const reader = new FileReader();
+    reader.onload = e => {
+      const data = new Uint8Array(e.target.result);
+      const workbook = XLSX.read(data, { type: "array" });
+      const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
+      textarea.value = XLSX.utils.sheet_to_csv(firstSheet);
+    };
+    reader.readAsArrayBuffer(file);
+  } else {
+    const reader = new FileReader();
+    reader.onload = e => {
+      textarea.value = e.target.result;
+    };
+    reader.readAsText(file);
+  }
+}
+
+async function saveStudents() {
+  const raw = document.getElementById("studentCsvText").value.trim();
+  if (!raw) return alert("Upload an Excel file or paste lines first.");
+
+  const lines = raw.split(/\r?\n/).filter(l => l.trim() !== "");
+
+  // Start ID numbering after whatever is already saved in the sheet
+  let autoCounter = cachedStudents.length + 1;
+
+  const students = lines.map(line => {
+    const parts = line.split(",").map(p => p.trim());
+
+    // Skip header row if someone left it in Excel
+    const firstCol = (parts[0] || "").toLowerCase();
+    if (firstCol === "name" || firstCol === "student name" || firstCol === "full name") {
+      return null;
+    }
+
+    const name = parts[0] || "";
+    const classOrDesignation = parts[1] || "";
+    const gender = parts[2] || "";
+
+    if (!name) return null;
+
+    // Auto-generate unique ID (RJ-001, RJ-002, ...)
+    const id = "RJ-" + String(autoCounter).padStart(3, "0");
+    autoCounter++;
+
+    return {
+      id,
+      name,
+      className: classOrDesignation,
+      section: "",
+      gender
+    };
+  }).filter(s => s !== null);
+
+  if (!students.length) return alert("No valid rows found.");
+
+  const res = await apiCall("addStudents", { students });
+  if (res.ok) {
+    alert(`Added ${res.added} entries with auto-generated IDs.`);
+    document.getElementById("studentCsvText").value = "";
+    loadStudents();
+  } else {
+    alert(res.message || "Could not save entries.");
+  }
+}
+
+// ==========================================
+// 7. A4 MULTI-QR SHEET GENERATOR
+// ==========================================
+function generateQRSheet() {
+  const container = document.getElementById("qrSheetContainer");
+  container.innerHTML = "";
+  if (!cachedStudents.length) return alert("No entries available to generate QR codes.");
+
+  cachedStudents.forEach((s, idx) => {
+    const tile = document.createElement("div");
+    tile.className = "qr-tile";
+    tile.innerHTML = `
+      <div class="qr-school">${SCHOOL_CONFIG.schoolName}</div>
+      <div id="qr-box-${idx}"></div>
+      <div class="qr-id">${s.id}</div>
+      <div class="qr-name">${s.name}</div>
+    `;
+    container.appendChild(tile);
+
+    new QRCode(document.getElementById(`qr-box-${idx}`), {
+      text: s.id,
+      width: 96,
+      height: 96,
+      correctLevel: QRCode.CorrectLevel.M
+    });
+  });
+}
+
+// ==========================================
+// 8. TEACHER LOGINS (AUTO-ID + ALLOW ANYONE TOGGLE)
+// ==========================================
+function updateAllowAnyoneUI() {
+  const btn = document.getElementById("allowAnyoneBtn");
+  if (!btn) return;
+  const isOpen = localStorage.getItem("rj_allow_anyone") === "true";
+  btn.textContent = isOpen
+    ? "Allow Anyone (No Allocation): ON"
+    : "Allow Anyone (No Allocation): OFF";
+  btn.className = isOpen ? "btn btn-success" : "btn btn-warning";
+}
+
+function toggleAllowAnyone() {
+  const current = localStorage.getItem("rj_allow_anyone") === "true";
+  localStorage.setItem("rj_allow_anyone", String(!current));
+  updateAllowAnyoneUI();
+}
+
+async function loadUsers() {
+  const tbody = document.getElementById("usersTableBody");
+  const res = await apiCall("getUsers");
+
+  if (!res.ok) {
+    tbody.innerHTML = `<tr><td colspan="4" style="color:#f87171;">${res.message || "Could not load teachers."}</td></tr>`;
+    return;
+  }
+
+  cachedUsers = res.users || [];
+  if (!cachedUsers.length) {
+    tbody.innerHTML = `<tr><td colspan="4" style="color:var(--muted);">No teacher logins added yet.</td></tr>`;
+    return;
+  }
+
+  tbody.innerHTML = cachedUsers.map(u => `
+    <tr>
+      <td><strong>${u.id}</strong></td>
+      <td>${u.name}</td>
+      <td>${u.password}</td>
+      <td><button class="btn btn-sm btn-danger" onclick="deleteTeacher('${u.id}')">Remove</button></td>
+    </tr>
+  `).join("");
+}
+
+// Auto-generates Teacher ID (T-01, T-02, ...)
+async function createTeacher() {
+  const name = document.getElementById("teacherNameInput").value.trim();
+  const password = document.getElementById("teacherPassInput").value.trim();
+  if (!name || !password) return alert("Enter Teacher Name and Password/PIN.");
+
+  const nextNum = cachedUsers.length + 1;
+  const id = "T-" + String(nextNum).padStart(2, "0");
+
+  const res = await apiCall("addUser", { id, name, password });
+  if (res.ok) {
+    document.getElementById("teacherNameInput").value = "";
+    document.getElementById("teacherPassInput").value = "";
+    loadUsers();
+  } else {
+    alert(res.message || "Could not add teacher.");
+  }
+}
+
+async function deleteTeacher(id) {
+  if (!confirm("Remove this teacher login?")) return;
+  await apiCall("deleteUser", { id });
+  loadUsers();
+}

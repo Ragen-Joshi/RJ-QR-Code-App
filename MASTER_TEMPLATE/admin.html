@@ -1,0 +1,286 @@
+<!-- ==========================================
+     ADMIN PANEL PAGE (admin.html)
+     3-Column Excel + Auto-ID + Delete + Auto Teacher ID
+     + Allow Anyone Toggle + addNewEvent Fix
+     ========================================== -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RJ Digital Creation - Admin Panel</title>
+  <link rel="stylesheet" href="style.css" />
+
+  <!-- QR Code Generator Library -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+
+  <!-- SheetJS Library (Lets users upload normal Excel .xlsx / .xls files) -->
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+
+  <!-- Right-Side Cartoon Helper & Speech Bubble Styles -->
+  <style>
+    .helper-widget {
+      position: fixed;
+      right: 20px;
+      bottom: 24px;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 8px;
+      z-index: 50;
+      max-width: 245px;
+    }
+
+    .speech-bubble {
+      background: #fef3c7;
+      color: #1e293b;
+      border: 2px solid #f59e0b;
+      border-radius: 14px;
+      padding: 12px 14px;
+      font-size: 0.82rem;
+      line-height: 1.4;
+      box-shadow: 0 10px 24px rgba(0, 0, 0, 0.4);
+      position: relative;
+    }
+
+    .speech-bubble strong {
+      display: block;
+      color: #92400e;
+      margin-bottom: 4px;
+    }
+
+    .speech-bubble::after {
+      content: "";
+      position: absolute;
+      bottom: -10px;
+      right: 28px;
+      border-width: 10px 8px 0 8px;
+      border-style: solid;
+      border-color: #f59e0b transparent transparent transparent;
+    }
+
+    .cartoon-img {
+      width: 90px;
+      height: auto;
+      object-fit: contain;
+      filter: drop-shadow(0 8px 14px rgba(0, 0, 0, 0.5));
+      animation: gentleFloat 3s ease-in-out infinite;
+    }
+
+    @keyframes gentleFloat {
+      0%, 100% { transform: translateY(0px); }
+      50% { transform: translateY(-5px); }
+    }
+
+    .helper-close {
+      position: absolute;
+      top: 6px;
+      right: 8px;
+      background: none;
+      border: none;
+      color: #92400e;
+      font-weight: 700;
+      cursor: pointer;
+      font-size: 0.9rem;
+    }
+
+    /* Hide floating helper on small phones so it doesn't block buttons */
+    @media (max-width: 980px) {
+      .helper-widget {
+        display: none;
+      }
+    }
+  </style>
+</head>
+<body>
+  <!-- Main Framed Container -->
+  <div class="container">
+
+    <!-- Top Header Section (Moving Light Border + RJ Logo) -->
+    <header class="app-header no-print">
+      <img
+        id="schoolLogo"
+        class="school-logo"
+        src="assets/rj-logo.png"
+        alt="RJ Logo"
+        style="position: relative; z-index: 2; background: transparent; padding: 0; display: block;"
+      />
+      <div style="position: relative; z-index: 2;">
+        <h1 id="schoolTitle">RJ Digital Creation</h1>
+        <p>Admin Panel • Events, People, QR Sheets & Teacher Logins</p>
+      </div>
+    </header>
+
+    <!-- Admin PIN Login Box -->
+    <div id="loginBox" class="card narrow no-print" style="margin: 0 auto;">
+      <h2>Admin Login</h2>
+      <label for="adminPinInput">Enter Admin PIN</label>
+      <input type="password" id="adminPinInput" placeholder="Default: 1234" />
+      <button class="btn btn-full" onclick="loginAdmin()">Unlock Admin Panel</button>
+      <a href="index.html" class="btn btn-secondary btn-full">← Back to Home</a>
+      <p id="loginMsg" style="color: #f87171; margin-top: 10px; font-size: 0.9rem;"></p>
+    </div>
+
+    <!-- Main Admin Dashboard -->
+    <div id="adminDashboard" class="hidden">
+
+      <!-- Navigation Tabs -->
+      <div class="tabs no-print">
+        <button class="tab-btn active" onclick="switchTab('eventsTab', this)">1. Event Management</button>
+        <button class="tab-btn" onclick="switchTab('studentsTab', this)">2. People & QR Sheets</button>
+        <button class="tab-btn" onclick="switchTab('usersTab', this)">3. Teacher Logins</button>
+        <a href="index.html" class="tab-btn" style="text-decoration:none; margin-left:auto;">Home</a>
+      </div>
+
+      <!-- TAB 1: EVENT MANAGEMENT -->
+      <section id="eventsTab" class="card no-print">
+        <h2>Event Management</h2>
+        <div class="grid-2" style="margin-top: 10px;">
+          <div>
+            <label for="eventNameInput">Event Name</label>
+            <input type="text" id="eventNameInput" placeholder="e.g. Teacher's Day Gifts / Annual Day" />
+          </div>
+          <div>
+            <label for="eventDateInput">Event Date</label>
+            <input type="date" id="eventDateInput" />
+          </div>
+        </div>
+        <button class="btn btn-success" style="margin-top: 12px;" onclick="addNewEvent()">+ Create Event</button>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Event Name</th>
+                <th>Date</th>
+                <th>Status</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody id="eventsTableBody">
+              <tr><td colspan="4" style="color: var(--muted);">Loading events...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- TAB 2: PEOPLE & QR GENERATION (3-COLUMN EXCEL + AUTO-ID + DELETE) -->
+      <section id="studentsTab" class="card hidden">
+        <div class="no-print">
+          <h2>People List & Multi-QR Generator</h2>
+          <p style="color: var(--muted); font-size: 0.88rem; margin-top: 4px;">
+            Upload an <strong>Excel (.xlsx / .xls)</strong> file with 3 columns:
+            <strong>Name, Class / Designation, Gender</strong>. Unique IDs are generated automatically.
+          </p>
+
+          <label for="studentFileInput">Upload Excel File (.xlsx / .xls)</label>
+          <input type="file" id="studentFileInput" accept=".xlsx,.xls,.csv,.txt" onchange="loadStudentFile(event)" />
+
+          <label for="studentCsvText">Preview / Edit List (Name, Class/Designation, Gender)</label>
+          <textarea id="studentCsvText" rows="4" placeholder="Aarav Patel, 7A, M&#10;Priya Sharma, Teacher, F"></textarea>
+
+          <div style="display:flex; flex-wrap:wrap; gap:10px; margin-top:12px;">
+            <button class="btn btn-success" onclick="saveStudents()">Save List & Generate IDs</button>
+            <button class="btn" onclick="generateQRSheet()">Generate A4 Multi-QR Sheet</button>
+            <button class="btn btn-secondary" onclick="window.print()">Print / Save PDF</button>
+          </div>
+
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Auto ID</th>
+                  <th>Name</th>
+                  <th>Class / Designation</th>
+                  <th>Gender</th>
+                  <th>Action</th>
+                </tr>
+              </thead>
+              <tbody id="studentsTableBody">
+                <tr><td colspan="5" style="color: var(--muted);">Loading list...</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Printable A4 Multi-QR Grid -->
+        <div id="qrSheetContainer" class="qr-grid"></div>
+      </section>
+
+      <!-- TAB 3: TEACHER LOGINS (AUTO-ID + ALLOW ANYONE TOGGLE) -->
+      <section id="usersTab" class="card hidden no-print">
+        <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; margin-bottom:14px;">
+          <div>
+            <h2>Teacher Scanner Logins</h2>
+            <p style="color: var(--muted); font-size: 0.85rem; margin-top: 2px;">
+              Just enter a name and PIN—Teacher IDs (<strong>T-01, T-02...</strong>) are generated automatically.
+            </p>
+          </div>
+
+          <!-- Allow Anyone (No Allocation) Button -->
+          <button id="allowAnyoneBtn" class="btn btn-warning" onclick="toggleAllowAnyone()">
+            Allow Anyone (No Allocation): OFF
+          </button>
+        </div>
+
+        <div class="grid-2" style="margin-top: 10px;">
+          <div>
+            <label for="teacherNameInput">Teacher Name</label>
+            <input type="text" id="teacherNameInput" placeholder="e.g. Priya Madam" />
+          </div>
+          <div>
+            <label for="teacherPassInput">Password / PIN</label>
+            <input type="text" id="teacherPassInput" placeholder="e.g. 4321" />
+          </div>
+        </div>
+        <button class="btn btn-success" style="margin-top: 12px;" onclick="createTeacher()">+ Add Teacher Login (Auto-ID)</button>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Auto ID</th>
+                <th>Name</th>
+                <th>Password</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+            <tbody id="usersTableBody">
+              <tr><td colspan="4" style="color: var(--muted);">Loading teachers...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <!-- ==========================================
+       RIGHT-SIDE EXCEL HELPER BUBBLE
+       (3-Column Format + Auto-ID)
+       ========================================== -->
+  <div id="excelHelperWidget" class="helper-widget hidden no-print">
+    <div class="speech-bubble">
+      <button class="helper-close" onclick="document.getElementById('excelHelperWidget').classList.add('hidden')">×</button>
+      <strong>Simple 3-Column Excel!</strong>
+      Just add:<br />
+      <b>1.</b> Name<br />
+      <b>2.</b> Class / Designation<br />
+      <b>3.</b> Gender (M / F)<br />
+      <span style="font-size:0.78rem; color:#78350f; display:block; margin-top:6px;">
+        ✨ <b>No ID column needed!</b> Unique QR IDs (RJ-001, RJ-002...) are generated automatically when you save.
+      </span>
+    </div>
+    <img src="assets/helper-cartoon.png" alt="Helper" class="cartoon-img" onerror="this.style.display='none'" />
+  </div>
+
+  <!-- Bottom Footer Section -->
+  <footer class="app-footer no-print">
+    <img id="rjLogo" class="rj-logo" src="assets/rj-logo.png" alt="RJ Logo" />
+    <span id="providerText">Powered by RJ Digital</span>
+  </footer>
+
+  <!-- Config & Admin Logic -->
+  <script src="config.js"></script>
+  <script src="admin.js"></script>
+</body>
+</html>
