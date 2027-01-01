@@ -1,8 +1,10 @@
 // ============================================================
 // RJ QR CODE APP - TEACHER SCANNER LOGIC (teacher.js)
-// Features: Custom Confirmation Label (?label=ATTENDED/DELIVERED/SUBMITTED),
-// Strict QR validation against Students sheet, Instant green-dot UI,
-// duplicate check, live SYNCED/QUEUED status, offline queue, last 5 scans
+// Fixes:
+// 1. Respects ?label=DELIVERED (never stuck on "PRESENT")
+// 2. Auto-clears feedback banner after 1.8 seconds
+// 3. Explicit GREEN dot (valid) / RED dot (duplicate/invalid)
+//    + Siren alert sound + Phone vibration
 // ============================================================
 
 let currentTeacher = null;
@@ -12,13 +14,14 @@ let lastScanLock = {};
 let scannedSet = new Set();
 let validStudentMap = {};
 let lastFiveScans = [];
+let feedbackTimer = null;
 
 const QUEUE_KEY = "rj_qr_pending_queue";
 const SCANNED_KEY = "rj_qr_scanned_set";
 const VALID_STUDENTS_KEY = "rj_qr_valid_students";
 const CONFIRM_LABEL_KEY = "rj_confirm_label";
 
-// Reads ?label=ATTENDED from the shared link, or falls back to saved/default
+// Reads ?label=DELIVERED from the URL first; defaults to DELIVERED/SCANNED
 function getActiveConfirmLabel() {
   const params = new URLSearchParams(window.location.search);
   const fromUrl = params.get("label");
@@ -27,7 +30,10 @@ function getActiveConfirmLabel() {
     localStorage.setItem(CONFIRM_LABEL_KEY, clean);
     return clean;
   }
-  return (localStorage.getItem(CONFIRM_LABEL_KEY) || "SCANNED").toUpperCase();
+  const saved = localStorage.getItem(CONFIRM_LABEL_KEY);
+  return (saved && saved.trim() && saved.toUpperCase() !== "PRESENT")
+    ? saved.trim().toUpperCase()
+    : "SCANNED";
 }
 
 window.addEventListener("DOMContentLoaded", () => {
@@ -50,9 +56,8 @@ window.addEventListener("DOMContentLoaded", () => {
     validStudentMap = {};
   }
 
-  // Initialize active confirmation label from link
+  // Ensure the active confirmation label is loaded from URL
   getActiveConfirmLabel();
-
   updatePendingBadge();
   window.addEventListener("online", () => syncPendingQueue());
 });
@@ -81,7 +86,9 @@ async function loginTeacher() {
     const res = await apiCall("loginTeacher", { id, password });
     if (res.ok && res.teacher) {
       currentTeacher = res.teacher;
-      document.getElementById("teacherBadge").textContent = `Logged in: ${currentTeacher.name} (${currentTeacher.id})`;
+      const modeLabel = getActiveConfirmLabel();
+      document.getElementById("teacherBadge").textContent =
+        `Logged in: ${currentTeacher.name} (${currentTeacher.id}) • Mode: ${modeLabel}`;
       document.getElementById("teacherLoginBox").classList.add("hidden");
       document.getElementById("scannerBox").classList.remove("hidden");
       await loadValidStudents();
@@ -110,7 +117,7 @@ async function loadValidStudents() {
       localStorage.setItem(VALID_STUDENTS_KEY, JSON.stringify(validStudentMap));
     }
   } catch (err) {
-    // Keeps cached validStudentMap if offline
+    // Offline fallback uses cached validStudentMap
   }
 }
 
@@ -186,11 +193,13 @@ function handleManualScan() {
 
 function processScan(studentId) {
   if (!selectedEventId) {
+    triggerAlert("err");
     showFeedback("err", "Select an active event first.");
     return;
   }
   if (!studentId) return;
 
+  // 2-second cooldown so the same frame isn't read twice instantly
   const now = Date.now();
   if (lastScanLock[studentId] && now - lastScanLock[studentId] < 2000) return;
   lastScanLock[studentId] = now;
@@ -198,10 +207,10 @@ function processScan(studentId) {
   const timeStr = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
   const confirmLabel = getActiveConfirmLabel();
 
-  // Reject random QR codes not in the Students sheet
+  // 1. INVALID QR (not in Students list) -> RED dot + siren + vibration
   const studentInfo = validStudentMap[studentId];
   if (Object.keys(validStudentMap).length > 0 && !studentInfo) {
-    playBeep(220, 0.2);
+    triggerAlert("err");
     showFeedback("err", `INVALID QR: ${studentId}`);
     addToLastFive(timeStr, studentId, "INVALID");
     return;
@@ -210,22 +219,21 @@ function processScan(studentId) {
   const key = `${selectedEventId}|${studentId}`;
   const displayName = studentInfo && studentInfo.name ? `${studentId} - ${studentInfo.name}` : studentId;
 
-  // Instant local duplicate check
+  // 2. DUPLICATE SCAN -> RED dot + siren + vibration
   if (scannedSet.has(key)) {
-    playBeep(300, 0.12);
+    triggerAlert("dup");
     showFeedback("dup", `ALREADY ${confirmLabel}: ${displayName}`);
     addToLastFive(timeStr, studentId, "DUPLICATE");
     return;
   }
 
-  // Instant green-dot UI response with custom confirmation label
+  // 3. VALID SCAN -> GREEN dot + chime + short vibration
   scannedSet.add(key);
   localStorage.setItem(SCANNED_KEY, JSON.stringify(Array.from(scannedSet)));
-  playBeep(880, 0.08);
+  triggerAlert("ok");
   showFeedback("ok", `${confirmLabel}: ${displayName}`);
   addToLastFive(timeStr, studentId, navigator.onLine ? "SYNCING..." : "QUEUED");
 
-  // Push to queue and sync with custom label saved as Status in Google Sheet
   enqueueScan({
     eventId: selectedEventId,
     studentId,
@@ -283,18 +291,96 @@ async function syncPendingQueue() {
 function updatePendingBadge() {
   const count = getQueue().length;
   const badge = document.getElementById("syncStatus");
+  if (!badge) return;
   badge.textContent = `Pending Sync: ${count}`;
   badge.className = count === 0 ? "badge badge-on" : "badge badge-off";
 }
 
+// ==========================================
+// FEEDBACK BANNER: RED/GREEN DOT + AUTO-CLEAR (1.8s)
+// ==========================================
 function showFeedback(type, message) {
   const box = document.getElementById("scanFeedback");
   const dot = document.getElementById("feedbackDot");
   const text = document.getElementById("feedbackText");
+  if (!box || !dot || !text) return;
+
+  if (feedbackTimer) clearTimeout(feedbackTimer);
 
   box.className = `scan-status show ${type}`;
-  dot.classList.toggle("hidden", type !== "ok");
+  dot.classList.remove("hidden");
+  dot.style.display = "inline-block";
+  dot.style.width = "16px";
+  dot.style.height = "16px";
+  dot.style.borderRadius = "50%";
+  dot.style.flexShrink = "0";
+
+  if (type === "ok") {
+    dot.style.background = "#22c55e";
+    dot.style.boxShadow = "0 0 12px #22c55e";
+  } else {
+    // Both "dup" (duplicate) and "err" (invalid) show RED dot
+    dot.style.background = "#ef4444";
+    dot.style.boxShadow = "0 0 12px #ef4444";
+  }
+
   text.textContent = message;
+
+  // Auto-hide after 1.8 seconds so errors never stay stuck on screen
+  feedbackTimer = setTimeout(() => {
+    box.classList.remove("show");
+    dot.style.display = "none";
+    text.textContent = "";
+  }, 1800);
+}
+
+// ==========================================
+// SOUND (SIREN / CHIME) + VIBRATION ALERT
+// ==========================================
+function triggerAlert(type) {
+  // 1. Vibration (works on Android phones; ignored safely on desktop/iOS)
+  try {
+    if (navigator.vibrate) {
+      if (type === "ok") {
+        navigator.vibrate(120);                 // Single crisp buzz for valid scan
+      } else {
+        navigator.vibrate([180, 80, 180]);      // Double/siren buzz for duplicate or invalid
+      }
+    }
+  } catch (e) {}
+
+  // 2. Web Audio Siren / Chime
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+
+    const now = ctx.currentTime;
+    gain.gain.setValueAtTime(0.25, now);
+
+    if (type === "ok") {
+      // Pleasant ascending chime for VALID scan
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(660, now);
+      osc.frequency.exponentialRampToValueAtTime(1040, now + 0.14);
+      gain.gain.exponentialRampToValueAtTime(0.01, now + 0.18);
+      osc.start(now);
+      osc.stop(now + 0.2);
+    } else {
+      // Short two-tone siren alert for DUPLICATE / INVALID scan
+      osc.type = "sawtooth";
+      osc.frequency.setValueAtTime(620, now);
+      osc.frequency.setValueAtTime(340, now + 0.15);
+      osc.frequency.setValueAtTime(620, now + 0.30);
+      gain.gain.exponentialRampToValueAtTime(0.01, now + 0.45);
+      osc.start(now);
+      osc.stop(now + 0.48);
+    }
+  } catch (e) {}
 }
 
 function addToLastFive(time, studentId, status) {
@@ -313,6 +399,7 @@ function updateLastFiveStatus(studentId, newStatus) {
 
 function renderLastFive() {
   const tbody = document.getElementById("lastFiveBody");
+  if (!tbody) return;
   tbody.innerHTML = lastFiveScans.map(s => {
     const isBad = s.status === "DUPLICATE" || s.status === "INVALID" || s.status === "QUEUED";
     return `
@@ -323,15 +410,4 @@ function renderLastFive() {
       </tr>
     `;
   }).join("");
-}
-
-function playBeep(freq, duration) {
-  try {
-    const ctx = new (window.AudioContext || window.webkitAudioContext)();
-    const osc = ctx.createOscillator();
-    osc.frequency.value = freq;
-    osc.connect(ctx.destination);
-    osc.start();
-    osc.stop(ctx.currentTime + duration);
-  } catch (e) {}
 }
