@@ -71,7 +71,7 @@ function highlightActivePreset(label) {
 // ==========================================
 function copyTeacherLink() {
   const label = encodeURIComponent(getConfirmLabel());
-  const baseUrl = new URL("teacher.html", window.location.href).href;
+  const baseUrl = "https://ragen-joshi.github.io/RJ-QR-Code-App/MASTER_TEMPLATE/teacher.html";
   const teacherUrl = `${baseUrl}?label=${label}`;
   const btn = document.getElementById("copyTeacherLinkBtn");
 
