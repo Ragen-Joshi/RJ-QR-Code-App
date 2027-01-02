@@ -1,10 +1,6 @@
 // ============================================================
 // RJ QR CODE APP - TEACHER SCANNER LOGIC (teacher.js)
-// FINAL FAST-QUEUE BUILD:
-// 1. Big glowing GREEN (✓) / RED (✕) dot overlay over camera
-// 2. Reused AudioContext (zero-lag chime/siren + vibration)
-// 3. Fully decoupled background sync (scan 1/sec even on slow net)
-// 4. Respects ?label=DELIVERED, strict QR check, 1.5s auto-clear
+// FINAL FAST-QUEUE + CROSS-DEVICE SYNC BUILD
 // ============================================================
 
 let currentTeacher = null;
@@ -15,7 +11,7 @@ let scannedSet = new Set();
 let validStudentMap = {};
 let lastFiveScans = [];
 let feedbackTimer = null;
-let sharedAudioCtx = null; // Reused for zero-lag beep/siren
+let sharedAudioCtx = null;
 
 const QUEUE_KEY = "rj_qr_pending_queue";
 const SCANNED_KEY = "rj_qr_scanned_set";
@@ -82,6 +78,18 @@ async function apiCall(action, data = {}) {
   return await res.json();
 }
 
+async function loadRemoteSettings() {
+  try {
+    const res = await apiCall("getSettings");
+    if (res.ok && res.settings && res.settings.confirmLabel) {
+      const params = new URLSearchParams(window.location.search);
+      if (!params.get("label")) {
+        localStorage.setItem(CONFIRM_LABEL_KEY, res.settings.confirmLabel.toUpperCase());
+      }
+    }
+  } catch (err) {}
+}
+
 async function loginTeacher() {
   unlockAudio();
   const id = document.getElementById("tIdInput").value.trim();
@@ -98,6 +106,7 @@ async function loginTeacher() {
     const res = await apiCall("loginTeacher", { id, password });
     if (res.ok && res.teacher) {
       currentTeacher = res.teacher;
+      await loadRemoteSettings();
       const modeLabel = getActiveConfirmLabel();
       document.getElementById("teacherBadge").textContent =
         `Logged in: ${currentTeacher.name} (${currentTeacher.id}) • Mode: ${modeLabel}`;
@@ -127,6 +136,21 @@ async function loadValidStudents() {
         }
       });
       localStorage.setItem(VALID_STUDENTS_KEY, JSON.stringify(validStudentMap));
+    }
+  } catch (err) {}
+}
+
+async function loadExistingScans(eventId) {
+  if (!eventId) return;
+  try {
+    const res = await apiCall("getScans", { eventId });
+    if (res.ok && Array.isArray(res.scans)) {
+      res.scans.forEach(s => {
+        if (s.studentId) {
+          scannedSet.add(`${eventId}|${String(s.studentId).trim()}`);
+        }
+      });
+      localStorage.setItem(SCANNED_KEY, JSON.stringify(Array.from(scannedSet)));
     }
   } catch (err) {}
 }
@@ -166,6 +190,7 @@ function onEventChange() {
     return;
   }
   loadValidStudents();
+  loadExistingScans(selectedEventId);
   startScanner();
 }
 
@@ -211,7 +236,6 @@ function processScan(studentId) {
   }
   if (!studentId) return;
 
-  // Short 1.5s cooldown only for the SAME QR code
   const now = Date.now();
   if (lastScanLock[studentId] && now - lastScanLock[studentId] < 1500) return;
   lastScanLock[studentId] = now;
@@ -219,7 +243,6 @@ function processScan(studentId) {
   const timeStr = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
   const confirmLabel = getActiveConfirmLabel();
 
-  // 1. INVALID QR -> Instant RED dot + siren + vibration
   const studentInfo = validStudentMap[studentId];
   if (Object.keys(validStudentMap).length > 0 && !studentInfo) {
     triggerAlert("err");
@@ -231,7 +254,6 @@ function processScan(studentId) {
   const key = `${selectedEventId}|${studentId}`;
   const displayName = studentInfo && studentInfo.name ? `${studentId} - ${studentInfo.name}` : studentId;
 
-  // 2. DUPLICATE SCAN -> Instant RED dot + siren + vibration
   if (scannedSet.has(key)) {
     triggerAlert("dup");
     showFeedback("dup", `ALREADY ${confirmLabel}: ${displayName}`);
@@ -239,14 +261,12 @@ function processScan(studentId) {
     return;
   }
 
-  // 3. VALID SCAN -> Instant GREEN dot + chime + vibration (ZERO server wait)
   scannedSet.add(key);
   localStorage.setItem(SCANNED_KEY, JSON.stringify(Array.from(scannedSet)));
   triggerAlert("ok");
   showFeedback("ok", `${confirmLabel}: ${displayName}`);
   addToLastFive(timeStr, studentId, navigator.onLine ? "SAVING..." : "QUEUED");
 
-  // Background queue so the camera never blocks
   enqueueScan({
     eventId: selectedEventId,
     studentId,
@@ -288,27 +308,30 @@ async function syncPendingQueue() {
   if (!queue.length) return;
 
   isSyncing = true;
-  const item = queue[0];
-
   try {
-    const res = await apiCall("addScan", item);
-    if (res.ok) {
-      queue.shift();
-      localStorage.setItem(QUEUE_KEY, JSON.stringify(queue));
-      updateLastFiveStatus(item.studentId, item.status || "SYNCED");
+    if (queue.length > 1) {
+      const res = await apiCall("addScansBatch", { scans: queue });
+      if (res.ok) {
+        queue.forEach(item => updateLastFiveStatus(item.studentId, item.status || "SYNCED"));
+        localStorage.setItem(QUEUE_KEY, "[]");
+      }
     } else {
-      updateLastFiveStatus(item.studentId, "QUEUED");
+      const item = queue[0];
+      const res = await apiCall("addScan", item);
+      if (res.ok) {
+        queue.shift();
+        localStorage.setItem(QUEUE_KEY, JSON.stringify(queue));
+        updateLastFiveStatus(item.studentId, res.duplicate ? "DUPLICATE" : (item.status || "SYNCED"));
+      } else {
+        updateLastFiveStatus(item.studentId, "QUEUED");
+      }
     }
   } catch (err) {
-    updateLastFiveStatus(item.studentId, "QUEUED");
+    queue.forEach(item => updateLastFiveStatus(item.studentId, "QUEUED"));
   }
 
   updatePendingBadge();
   isSyncing = false;
-
-  if (getQueue().length > 0 && navigator.onLine) {
-    scheduleSync(100);
-  }
 }
 
 function updatePendingBadge() {
@@ -319,9 +342,6 @@ function updatePendingBadge() {
   badge.className = count === 0 ? "badge badge-on" : "badge badge-off";
 }
 
-// ==========================================
-// FEEDBACK: BIG GREEN/RED DOT OVER CAMERA + AUTO-CLEAR BANNER
-// ==========================================
 function showFeedback(type, message) {
   const box = document.getElementById("scanFeedback");
   const dot = document.getElementById("feedbackDot");
@@ -329,7 +349,6 @@ function showFeedback(type, message) {
 
   if (feedbackTimer) clearTimeout(feedbackTimer);
 
-  // 1. Update text banner + small dot below camera
   if (box && dot && text) {
     box.className = `scan-status show ${type}`;
     dot.classList.remove("hidden");
@@ -343,7 +362,6 @@ function showFeedback(type, message) {
     text.textContent = message;
   }
 
-  // 2. Flash BIG glowing GREEN or RED dot right on top of the camera (#reader)
   const reader = document.getElementById("reader");
   if (reader) {
     reader.style.position = "relative";
@@ -365,28 +383,18 @@ function showFeedback(type, message) {
     const glow = type === "ok" ? "rgba(34,197,94,0.8)" : "rgba(239,68,68,0.8)";
     overlay.innerHTML = `
       <div style="
-        width: 78px;
-        height: 78px;
-        border-radius: 50%;
+        width: 78px; height: 78px; border-radius: 50%;
         background: ${color};
         box-shadow: 0 0 28px ${glow}, 0 0 60px ${glow};
         border: 4px solid #ffffff;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        color: #ffffff;
-        font-size: 38px;
-        font-weight: 900;
+        display: flex; align-items: center; justify-content: center;
+        color: #ffffff; font-size: 38px; font-weight: 900;
       ">${type === "ok" ? "✓" : "✕"}</div>
     `;
     overlay.style.display = "flex";
-
-    setTimeout(() => {
-      overlay.style.display = "none";
-    }, 1000);
+    setTimeout(() => { overlay.style.display = "none"; }, 1000);
   }
 
-  // 3. Auto-clear the text banner after 1.5 seconds
   feedbackTimer = setTimeout(() => {
     if (box) box.classList.remove("show");
     if (dot) dot.style.display = "none";
