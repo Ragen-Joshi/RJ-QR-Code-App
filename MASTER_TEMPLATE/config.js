@@ -6,6 +6,6 @@ const SCHOOL_CONFIG = {
   schoolLogo: "assets/rj-logo.png",
   providerName: "Powered by RJ Digital",
   providerLogo: "assets/rj-logo.png",
-  scriptUrl: "https://script.google.com/macros/s/AKfycbzkUtivVc3WH3UrnHHmGGwgU7nUF-I6_mx3BUwkwXrMH_PshmSeHOyCi9q_ksP1Cg/exec",
+  scriptUrl: "https://script.google.com/macros/s/AKfycbxiq7K4eBDJlbeF7i0PSfNdW04OIWzDMlrCzaSGozLC7H9PEwmH2K7yM_dSEWru2dSL/exec",
   adminPin: "1234" // Default Admin PIN (change per school if needed)
 };
