@@ -460,8 +460,8 @@ async function createTeacher() {
   const password = document.getElementById("teacherPassInput").value.trim();
   if (!name || !password) return alert("Enter Teacher Name and Password/PIN.");
 
-  const nextNum = getNextNumericId(cachedUsers, "T-");
-  const id = "T-" + String(nextNum).padStart(2, "0");
+  const nextNum = getNextNumericId(cachedUsers, "T");
+  const id = "T" + String(nextNum).padStart(2, "0");
 
   const res = await apiCall("addUser", { id, name, password });
   if (res.ok) {
