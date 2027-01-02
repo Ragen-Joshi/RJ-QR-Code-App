@@ -1,12 +1,9 @@
 // ============================================================
 // RJ DIGITAL CREATION - GOOGLE APPS SCRIPT BACKEND (Code.gs)
 // Paste this entire file into Extensions -> Apps Script
-// Auto-creates 4 tabs: Events, Students, Users, Scans
+// Auto-creates 5 tabs: Events, Students, Users, Scans, Settings
 // ============================================================
 
-// ==========================================
-// 1. SHEET SETUP HELPER (Auto-creates tabs)
-// ==========================================
 function getOrCreateSheet(sheetName, headers) {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var sheet = ss.getSheetByName(sheetName);
@@ -19,30 +16,25 @@ function getOrCreateSheet(sheetName, headers) {
   return sheet;
 }
 
-// ==========================================
-// 2. JSON RESPONSE HELPER
-// ==========================================
 function jsonResponse(obj) {
   return ContentService
     .createTextOutput(JSON.stringify(obj))
     .setMimeType(ContentService.MimeType.JSON);
 }
 
-// ==========================================
-// 3. QUICK BROWSER TEST (GET REQUEST)
-// ==========================================
 function doGet(e) {
   return jsonResponse({ ok: true, message: "RJ QR Script is live!" });
 }
 
-// ==========================================
-// 4. MAIN API ROUTER (POST REQUEST)
-// ==========================================
 function doPost(e) {
   try {
     var payload = JSON.parse(e.postData.contents);
     var action = payload.action;
     var data = payload.data || {};
+
+    // --- SETTINGS ACTIONS ---
+    if (action === "getSettings")   return jsonResponse(getSettings());
+    if (action === "saveSetting")   return jsonResponse(saveSetting(data.key, data.value));
 
     // --- EVENT ACTIONS ---
     if (action === "getEvents")     return jsonResponse(getEvents());
@@ -59,6 +51,7 @@ function doPost(e) {
     if (action === "getUsers")      return jsonResponse(getUsers());
     if (action === "addUser")       return jsonResponse(addUser(data));
     if (action === "deleteUser")    return jsonResponse(deleteUser(data.id));
+    if (action === "loginTeacher")  return jsonResponse(loginTeacher(data));
 
     // --- SCANNING & EXPORT ACTIONS ---
     if (action === "getScans")      return jsonResponse(getScans(data.eventId));
@@ -72,7 +65,35 @@ function doPost(e) {
 }
 
 // ==========================================
-// 5. EVENTS FUNCTIONS
+// SETTINGS (Synced across Admin & Teachers)
+// ==========================================
+function getSettings() {
+  var sheet = getOrCreateSheet("Settings", ["Key", "Value"]);
+  var values = sheet.getDataRange().getValues();
+  var settings = { confirmLabel: "SCANNED", allowAnyone: "false" };
+  for (var i = 1; i < values.length; i++) {
+    if (!values[i][0]) continue;
+    settings[String(values[i][0])] = String(values[i][1]);
+  }
+  return { ok: true, settings: settings };
+}
+
+function saveSetting(key, value) {
+  if (!key) return { ok: false, message: "Setting key required." };
+  var sheet = getOrCreateSheet("Settings", ["Key", "Value"]);
+  var values = sheet.getDataRange().getValues();
+  for (var i = 1; i < values.length; i++) {
+    if (String(values[i][0]) === String(key)) {
+      sheet.getRange(i + 1, 2).setValue(String(value));
+      return { ok: true };
+    }
+  }
+  sheet.appendRow([String(key), String(value)]);
+  return { ok: true };
+}
+
+// ==========================================
+// EVENTS FUNCTIONS
 // ==========================================
 function getEvents() {
   var sheet = getOrCreateSheet("Events", ["ID", "Name", "Date", "Status"]);
@@ -122,7 +143,7 @@ function deleteEvent(id) {
 }
 
 // ==========================================
-// 6. PEOPLE / STUDENTS FUNCTIONS
+// PEOPLE / STUDENTS FUNCTIONS
 // ==========================================
 function getStudents() {
   var sheet = getOrCreateSheet("Students", ["ID", "Name", "Class", "Section", "Gender"]);
@@ -167,7 +188,7 @@ function deleteStudentRow(id) {
 }
 
 // ==========================================
-// 7. TEACHER LOGIN FUNCTIONS
+// TEACHER LOGIN FUNCTIONS
 // ==========================================
 function getUsers() {
   var sheet = getOrCreateSheet("Users", ["ID", "Name", "Password"]);
@@ -202,8 +223,33 @@ function deleteUser(id) {
   return { ok: false, message: "User not found." };
 }
 
+function loginTeacher(data) {
+  var inputId = String(data.id || "").trim().toUpperCase();
+  var inputPass = String(data.password || "").trim();
+
+  var settingsRes = getSettings();
+  var allowAnyone = settingsRes.settings && settingsRes.settings.allowAnyone === "true";
+
+  // Check allocated teacher accounts first
+  var usersRes = getUsers();
+  var users = usersRes.users || [];
+  for (var i = 0; i < users.length; i++) {
+    var u = users[i];
+    if (String(u.id).trim().toUpperCase() === inputId && String(u.password).trim() === inputPass) {
+      return { ok: true, teacher: { id: u.id, name: u.name } };
+    }
+  }
+
+  // If "Allow Anyone" is ON, allow any name/ID with non-empty PIN
+  if (allowAnyone && inputId) {
+    return { ok: true, teacher: { id: inputId, name: inputId } };
+  }
+
+  return { ok: false, message: "Invalid Teacher ID or Password." };
+}
+
 // ==========================================
-// 8. SCANS FUNCTIONS (SINGLE & OFFLINE BATCH)
+// SCANS FUNCTIONS (WITH DUPLICATE BLOCKING)
 // ==========================================
 function getScans(eventId) {
   var sheet = getOrCreateSheet("Scans", ["Timestamp", "EventID", "StudentID", "TeacherID", "Status"]);
@@ -225,29 +271,56 @@ function getScans(eventId) {
 
 function addScan(data) {
   var sheet = getOrCreateSheet("Scans", ["Timestamp", "EventID", "StudentID", "TeacherID", "Status"]);
+  var values = sheet.getDataRange().getValues();
+  var evId = String(data.eventId || "").trim();
+  var stId = String(data.studentId || "").trim();
+
+  // Server-side duplicate check
+  for (var i = 1; i < values.length; i++) {
+    if (String(values[i][1]).trim() === evId && String(values[i][2]).trim() === stId) {
+      return { ok: true, duplicate: true, message: "Already scanned." };
+    }
+  }
+
   sheet.appendRow([
     data.timestamp || new Date().toISOString(),
-    data.eventId || "",
-    data.studentId || "",
+    evId,
+    stId,
     data.teacherId || "",
     data.status || "OK"
   ]);
-  return { ok: true };
+  return { ok: true, duplicate: false };
 }
 
 function addScansBatch(scans) {
   var sheet = getOrCreateSheet("Scans", ["Timestamp", "EventID", "StudentID", "TeacherID", "Status"]);
-  if (scans && scans.length) {
-    var rows = scans.map(function(s) {
-      return [
+  if (!scans || !scans.length) return { ok: true, saved: 0 };
+
+  var values = sheet.getDataRange().getValues();
+  var existing = {};
+  for (var i = 1; i < values.length; i++) {
+    existing[String(values[i][1]).trim() + "|" + String(values[i][2]).trim()] = true;
+  }
+
+  var rowsToAdd = [];
+  scans.forEach(function(s) {
+    var evId = String(s.eventId || "").trim();
+    var stId = String(s.studentId || "").trim();
+    var key = evId + "|" + stId;
+    if (!existing[key]) {
+      existing[key] = true;
+      rowsToAdd.push([
         s.timestamp || new Date().toISOString(),
-        s.eventId || "",
-        s.studentId || "",
+        evId,
+        stId,
         s.teacherId || "",
         s.status || "OK"
-      ];
-    });
-    sheet.getRange(sheet.getLastRow() + 1, 1, rows.length, 5).setValues(rows);
+      ]);
+    }
+  });
+
+  if (rowsToAdd.length) {
+    sheet.getRange(sheet.getLastRow() + 1, 1, rowsToAdd.length, 5).setValues(rowsToAdd);
   }
-  return { ok: true, saved: scans ? scans.length : 0 };
+  return { ok: true, saved: rowsToAdd.length };
 }
