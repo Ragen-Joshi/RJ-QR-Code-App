@@ -1,17 +1,14 @@
 // ============================================================
 // RJ QR CODE APP - ADMIN PANEL LOGIC (admin.js)
-// Complete Version: Custom Confirmation Label (ATTENDED/DELIVERED/SUBMITTED/etc.)
-// + Copy Teacher Link + Clean Date Format + Live Scan Status
-// + 3-Column Excel Upload + Auto-ID + Delete + Auto Teacher ID
+// Complete Version: Dynamic Teacher Link + Synced Settings
+// + Collision-Free Auto-IDs + Live Status + 3-Col Excel + Delete
 // ============================================================
 
 let cachedStudents = [];
 let cachedUsers = [];
 const CONFIRM_LABEL_KEY = "rj_confirm_label";
+const ALLOW_ANYONE_KEY = "rj_allow_anyone";
 
-// ==========================================
-// 1. PAGE STARTUP & BRANDING
-// ==========================================
 window.addEventListener("DOMContentLoaded", () => {
   if (typeof SCHOOL_CONFIG !== "undefined") {
     document.title = SCHOOL_CONFIG.schoolName + " - Admin Panel";
@@ -22,41 +19,39 @@ window.addEventListener("DOMContentLoaded", () => {
   }
 
   const dateInput = document.getElementById("eventDateInput");
-  if (dateInput) {
-    dateInput.value = new Date().toISOString().slice(0, 10);
-  }
+  if (dateInput) dateInput.value = new Date().toISOString().slice(0, 10);
 
-  // Restore saved custom confirmation label
   const savedLabel = getConfirmLabel();
   const labelInput = document.getElementById("confirmLabelInput");
   if (labelInput) labelInput.value = savedLabel;
   highlightActivePreset(savedLabel);
-
   updateAllowAnyoneUI();
 });
 
 // ==========================================
-// 2. CUSTOM CONFIRMATION LABEL HELPERS
+// CUSTOM CONFIRMATION LABEL HELPERS
 // ==========================================
 function getConfirmLabel() {
   return (localStorage.getItem(CONFIRM_LABEL_KEY) || "SCANNED").toUpperCase().trim();
 }
 
-function pickPresetLabel(label, btn) {
+async function pickPresetLabel(label, btn) {
   const input = document.getElementById("confirmLabelInput");
   if (input) input.value = label;
   localStorage.setItem(CONFIRM_LABEL_KEY, label);
   highlightActivePreset(label);
+  await apiCall("saveSetting", { key: "confirmLabel", value: label });
   loadStudents();
 }
 
-function saveConfirmLabel() {
+async function saveConfirmLabel() {
   const input = document.getElementById("confirmLabelInput");
   const clean = (input ? input.value : "").trim().toUpperCase() || "SCANNED";
   if (input) input.value = clean;
   localStorage.setItem(CONFIRM_LABEL_KEY, clean);
   highlightActivePreset(clean);
-  alert(`Confirmation word saved as: ${clean}`);
+  await apiCall("saveSetting", { key: "confirmLabel", value: clean });
+  alert(`Confirmation word saved & synced as: ${clean}`);
   loadStudents();
 }
 
@@ -67,29 +62,31 @@ function highlightActivePreset(label) {
 }
 
 // ==========================================
-// 3. COPY SINGLE TEACHER SCANNER LINK
+// DYNAMIC TEACHER SCANNER LINK
 // ==========================================
 function copyTeacherLink() {
   const label = encodeURIComponent(getConfirmLabel());
-  const baseUrl = "https://ragen-joshi.github.io/RJ-QR-Code-App/MASTER_TEMPLATE/teacher.html";
-  const teacherUrl = `${baseUrl}?label=${label}`;
+  const baseDir = window.location.href.substring(0, window.location.href.lastIndexOf("/") + 1);
+  const teacherUrl = `${baseDir}teacher.html?label=${label}`;
   const btn = document.getElementById("copyTeacherLinkBtn");
 
-  navigator.clipboard.writeText(teacherUrl).then(() => {
-    const oldText = btn.textContent;
-    btn.textContent = "Copied!";
-    btn.className = "btn btn-sm btn-success";
-    setTimeout(() => {
-      btn.textContent = oldText;
-      btn.className = "btn btn-sm btn-warning";
-    }, 1800);
-  }).catch(() => {
+  if (navigator.clipboard) {
+    navigator.clipboard.writeText(teacherUrl).then(() => {
+      const oldText = btn.textContent;
+      btn.textContent = "Copied!";
+      btn.className = "btn btn-sm btn-success";
+      setTimeout(() => {
+        btn.textContent = oldText;
+        btn.className = "btn btn-sm btn-warning";
+      }, 1800);
+    }).catch(() => prompt("Copy this Teacher Scanner link:", teacherUrl));
+  } else {
     prompt("Copy this Teacher Scanner link:", teacherUrl);
-  });
+  }
 }
 
 // ==========================================
-// 4. ADMIN LOGIN
+// ADMIN LOGIN
 // ==========================================
 function loginAdmin() {
   const pin = document.getElementById("adminPinInput").value.trim();
@@ -98,6 +95,7 @@ function loginAdmin() {
   if (pin === String(SCHOOL_CONFIG.adminPin)) {
     document.getElementById("loginBox").classList.add("hidden");
     document.getElementById("adminDashboard").classList.remove("hidden");
+    loadRemoteSettings();
     loadEvents();
     loadStudents();
     loadUsers();
@@ -106,24 +104,37 @@ function loginAdmin() {
   }
 }
 
-// ==========================================
-// 5. TAB SWITCHING & CARTOON HELPER TOGGLE
-// ==========================================
-function switchTab(tabId, btn) {
-  document.querySelectorAll("section.card").forEach(sec => sec.classList.add("hidden"));
-  document.getElementById(tabId).classList.remove("hidden");
-
-  document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
-  btn.classList.add("active");
-
-  const helper = document.getElementById("excelHelperWidget");
-  if (helper) {
-    helper.classList.toggle("hidden", tabId !== "studentsTab");
+async function loadRemoteSettings() {
+  const res = await apiCall("getSettings");
+  if (res.ok && res.settings) {
+    if (res.settings.confirmLabel) {
+      localStorage.setItem(CONFIRM_LABEL_KEY, res.settings.confirmLabel);
+      const labelInput = document.getElementById("confirmLabelInput");
+      if (labelInput) labelInput.value = res.settings.confirmLabel;
+      highlightActivePreset(res.settings.confirmLabel);
+    }
+    if (res.settings.allowAnyone !== undefined) {
+      localStorage.setItem(ALLOW_ANYONE_KEY, String(res.settings.allowAnyone));
+      updateAllowAnyoneUI();
+    }
   }
 }
 
 // ==========================================
-// 6. GOOGLE APPS SCRIPT API HELPER
+// TAB SWITCHING & HELPER
+// ==========================================
+function switchTab(tabId, btn) {
+  document.querySelectorAll("section.card").forEach(sec => sec.classList.add("hidden"));
+  document.getElementById(tabId).classList.remove("hidden");
+  document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
+  btn.classList.add("active");
+
+  const helper = document.getElementById("excelHelperWidget");
+  if (helper) helper.classList.toggle("hidden", tabId !== "studentsTab");
+}
+
+// ==========================================
+// GOOGLE APPS SCRIPT API HELPER
 // ==========================================
 async function apiCall(action, data = {}) {
   const url = SCHOOL_CONFIG.scriptUrl;
@@ -144,14 +155,24 @@ async function apiCall(action, data = {}) {
 function formatShortDate(raw) {
   const d = new Date(raw);
   if (isNaN(d.getTime())) return raw;
-  const dd = String(d.getDate()).padStart(2, "0");
-  const mm = String(d.getMonth() + 1).padStart(2, "0");
-  const yyyy = d.getFullYear();
-  return `${dd}-${mm}-${yyyy}`;
+  return `${String(d.getDate()).padStart(2, "0")}-${String(d.getMonth() + 1).padStart(2, "0")}-${d.getFullYear()}`;
+}
+
+// Collision-free Auto-ID Helper
+function getNextNumericId(items, prefix) {
+  let maxNum = 0;
+  items.forEach(item => {
+    const id = String(item.id || "").trim();
+    if (id.startsWith(prefix)) {
+      const n = parseInt(id.replace(prefix, ""), 10);
+      if (!isNaN(n) && n > maxNum) maxNum = n;
+    }
+  });
+  return maxNum + 1;
 }
 
 // ==========================================
-// 7. EVENT MANAGEMENT
+// EVENT MANAGEMENT
 // ==========================================
 async function loadEvents() {
   const tbody = document.getElementById("eventsTableBody");
@@ -238,7 +259,7 @@ async function exportScansCsv(eventId, eventName) {
 }
 
 // ==========================================
-// 8. PEOPLE MANAGEMENT (LIVE CUSTOM STATUS)
+// PEOPLE MANAGEMENT (LIVE CUSTOM STATUS)
 // ==========================================
 async function loadStudents() {
   const tbody = document.getElementById("studentsTableBody");
@@ -288,26 +309,19 @@ async function loadStudents() {
         <td>${s.className}</td>
         <td>${s.gender}</td>
         <td>${statusHtml}</td>
-        <td>
-          <button class="btn btn-sm btn-danger" onclick="deleteStudent('${s.id}')">Delete</button>
-        </td>
+        <td><button class="btn btn-sm btn-danger" onclick="deleteStudent('${s.id}')">Delete</button></td>
       </tr>
     `;
   }).join("");
 
-  if (summaryBadge) {
-    summaryBadge.textContent = `${confirmLabel}: ${confirmedCount} / ${cachedStudents.length}`;
-  }
+  if (summaryBadge) summaryBadge.textContent = `${confirmLabel}: ${confirmedCount} / ${cachedStudents.length}`;
 }
 
 async function deleteStudent(id) {
   if (!confirm(`Delete ${id} from the list?`)) return;
   const res = await apiCall("deleteStudent", { id });
-  if (res.ok) {
-    loadStudents();
-  } else {
-    alert(res.message || "Could not delete entry.");
-  }
+  if (res.ok) loadStudents();
+  else alert(res.message || "Could not delete entry.");
 }
 
 function loadStudentFile(event) {
@@ -328,9 +342,7 @@ function loadStudentFile(event) {
     reader.readAsArrayBuffer(file);
   } else {
     const reader = new FileReader();
-    reader.onload = e => {
-      textarea.value = e.target.result;
-    };
+    reader.onload = e => { textarea.value = e.target.result; };
     reader.readAsText(file);
   }
 }
@@ -340,14 +352,12 @@ async function saveStudents() {
   if (!raw) return alert("Upload an Excel file or paste lines first.");
 
   const lines = raw.split(/\r?\n/).filter(l => l.trim() !== "");
-  let autoCounter = cachedStudents.length + 1;
+  let autoCounter = getNextNumericId(cachedStudents, "RJ-");
 
   const students = lines.map(line => {
     const parts = line.split(",").map(p => p.trim());
     const firstCol = (parts[0] || "").toLowerCase();
-    if (firstCol === "name" || firstCol === "student name" || firstCol === "full name") {
-      return null;
-    }
+    if (firstCol === "name" || firstCol === "student name" || firstCol === "full name") return null;
 
     const name = parts[0] || "";
     const classOrDesignation = parts[1] || "";
@@ -356,7 +366,6 @@ async function saveStudents() {
 
     const id = "RJ-" + String(autoCounter).padStart(3, "0");
     autoCounter++;
-
     return { id, name, className: classOrDesignation, section: "", gender };
   }).filter(s => s !== null);
 
@@ -373,7 +382,7 @@ async function saveStudents() {
 }
 
 // ==========================================
-// 9. A4 MULTI-QR SHEET GENERATOR
+// A4 MULTI-QR SHEET GENERATOR
 // ==========================================
 function generateQRSheet() {
   const container = document.getElementById("qrSheetContainer");
@@ -401,22 +410,24 @@ function generateQRSheet() {
 }
 
 // ==========================================
-// 10. TEACHER LOGINS (AUTO-ID + ALLOW ANYONE TOGGLE)
+// TEACHER LOGINS (COLLISION-FREE AUTO-ID + SYNCED TOGGLE)
 // ==========================================
 function updateAllowAnyoneUI() {
   const btn = document.getElementById("allowAnyoneBtn");
   if (!btn) return;
-  const isOpen = localStorage.getItem("rj_allow_anyone") === "true";
+  const isOpen = localStorage.getItem(ALLOW_ANYONE_KEY) === "true";
   btn.textContent = isOpen
     ? "Allow Anyone (No Allocation): ON"
     : "Allow Anyone (No Allocation): OFF";
   btn.className = isOpen ? "btn btn-success" : "btn btn-warning";
 }
 
-function toggleAllowAnyone() {
-  const current = localStorage.getItem("rj_allow_anyone") === "true";
-  localStorage.setItem("rj_allow_anyone", String(!current));
+async function toggleAllowAnyone() {
+  const current = localStorage.getItem(ALLOW_ANYONE_KEY) === "true";
+  const nextVal = String(!current);
+  localStorage.setItem(ALLOW_ANYONE_KEY, nextVal);
   updateAllowAnyoneUI();
+  await apiCall("saveSetting", { key: "allowAnyone", value: nextVal });
 }
 
 async function loadUsers() {
@@ -449,7 +460,7 @@ async function createTeacher() {
   const password = document.getElementById("teacherPassInput").value.trim();
   if (!name || !password) return alert("Enter Teacher Name and Password/PIN.");
 
-  const nextNum = cachedUsers.length + 1;
+  const nextNum = getNextNumericId(cachedUsers, "T-");
   const id = "T-" + String(nextNum).padStart(2, "0");
 
   const res = await apiCall("addUser", { id, name, password });
